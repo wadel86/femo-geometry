@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { AssemblyBuilder } from '../src/assembly/buildAssembly.ts';
 import { clearLanes, tubePattern } from '../src/builders/exchangers.ts';
 import type { AssemblyDefinition, Placement } from '../src/definition.ts';
+import { leakageOf } from '../src/fluid/leakage.ts';
 import { kernel, part } from './fixtures.ts';
 
 const close = (actual: number, expected: number, tolerance = 1e-6) =>
@@ -97,4 +98,73 @@ test('the bundle carries its lanes and counts only the tubes it keeps', () => {
   assert.deepEqual(bundle.bundle!.lanes, { width: 16, azimuths: [0, 90] });
   assert.equal(bundle.bundle!.count, clearLanes(tubePattern(25, 450, 45), { width: 16, azimuths: [0, 90] }, 19).length);
   assert.ok(bundle.bundle!.count < tubePattern(25, 450, 45).length);
+});
+
+// A ribbon layout (THERMAL's E-101 #13, six passes): lanes parallel to each other, off the axis.
+const RIBBON = { ...BUNDLE, pass_lane_width: 16, pass_lane_azimuth: 90, pass_lane_parallel_count: 3, pass_lane_spacing: 150 };
+const bundleOf = (bundle: Record<string, number>) =>
+  new AssemblyBuilder(kernel).build(exchanger(BAFFLES, bundle)).parts.find((p) => p.componentId === 'B')!;
+
+test('a ribbon layout clears three parallel lanes, one through the axis and one each side', () => {
+  const b = bundleOf(RIBBON);
+  assert.equal(b.status, 'drawn', b.message);
+  assert.deepEqual(b.bundle!.lanes, { width: 16, azimuths: [90, 90, 90], offsets: [-150, 0, 150] });
+  const full = tubePattern(25, 450, 45);
+  const kept = clearLanes(full, b.bundle!.lanes!, 19);
+  assert.equal(b.bundle!.count, kept.length);
+  // A lane at 90° runs along Y; its offset is towards 180°, so its line is x = −offset.
+  for (const x of [-150, 0, 150]) {
+    assert.ok(full.some((c) => Math.abs(c[0] - x) < 17.5), `the full pattern has tubes in the lane at x = ${x}`);
+    for (const c of kept) assert.ok(Math.abs(c[0] - x) - 19 / 2 >= 16 / 2 - 1e-6, `a kept tube at ${c} stands in the lane at x = ${x}`);
+  }
+  // Each lane is its own fluid zone, standing where its tubes were taken out.
+  const fluid = b.fluid!;
+  assert.ok(fluid.role === 'porous');
+  const lanes = (fluid.subZones ?? []).map((z) => kernel.bounds(z.solid));
+  assert.equal(lanes.length, 3);
+  assert.deepEqual(
+    lanes.map((l) => Math.round((l.min[0] + l.max[0]) / 2)).sort((p, q) => p - q),
+    [-150, 0, 150]
+  );
+});
+
+test('one lane each way is the lane through the axis, exactly as before', () => {
+  const b = bundleOf({ ...RIBBON, pass_lane_parallel_count: 1 });
+  assert.equal(b.status, 'drawn', b.message);
+  assert.deepEqual(b.bundle!.lanes, { width: 16, azimuths: [90] });
+});
+
+test('two parallel lanes leave the axis in the tubes, half a spacing each side', () => {
+  const b = bundleOf({ ...RIBBON, pass_lane_parallel_count: 2 });
+  assert.deepEqual(b.bundle!.lanes!.offsets, [-75, 75]);
+  assert.ok(clearLanes(tubePattern(25, 450, 45), b.bundle!.lanes!, 19).some((c) => Math.abs(c[0]) < 1), 'tubes stay on the axis');
+});
+
+test('lanes along the crossflow each count in N_p, the ones off the axis too', () => {
+  const report = (bundle: Record<string, number>) => {
+    const model = new AssemblyBuilder(kernel).build(exchanger(BAFFLES, bundle));
+    const of = (id: string) => model.parts.find((p) => p.componentId === id)!;
+    return leakageOf(of('F').baffles!, of('B').bundle!);
+  };
+  const one = report({ ...RIBBON, pass_lane_parallel_count: 1 });
+  const three = report(RIBBON);
+  assert.equal(one.parallelLanes, 1);
+  assert.equal(three.parallelLanes, 3);
+  // The book's bypass grows by half a lane for each lane added; the drawn one by at least a lane's width.
+  close(three.spaces[0]!.book - one.spaces[0]!.book, three.spaces[0]!.length * 0.5 * 2 * 16, 1e-6);
+  assert.ok(three.spaces[0]!.drawn - one.spaces[0]!.drawn >= three.spaces[0]!.length * 2 * 16 - 1e-6);
+});
+
+test('parallel lanes that cannot be drawn are refused, with the dimension to change', () => {
+  for (const [bundle, parameter] of [
+    [{ ...RIBBON, pass_lane_spacing: undefined }, 'pass_lane_spacing'],
+    [{ ...RIBBON, pass_lane_spacing: 30 }, 'pass_lane_spacing'],
+    [{ ...RIBBON, pass_lane_spacing: 445 }, 'pass_lane_spacing'],
+    [{ ...RIBBON, pass_lane_parallel_count: 2.5 }, 'pass_lane_parallel_count'],
+  ] as const) {
+    const defined = Object.fromEntries(Object.entries(bundle).filter(([, v]) => v !== undefined)) as Record<string, number>;
+    const b = bundleOf(defined);
+    assert.equal(b.status, 'failed', JSON.stringify(bundle));
+    assert.equal(b.scope?.parameter, parameter, b.message);
+  }
 });

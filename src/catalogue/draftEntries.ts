@@ -693,14 +693,26 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
   },
   {
     id: 'tube.pass_lanes', article: '§4.18', title: 'Tube bundle with its pass lanes cleared', entry: 'component', status: 'captured',
-    kinds: [Kind.TUBE_BUNDLE], focus: 'B', specimen: withBundle({ ...BUNDLE, ...LANES }),
-    parameters: [...BUNDLE_PARAMETERS, Sym.FILLET_WELD_LEG, Sym.GROOVE_WELD_LEG, Sym.PASS_LANE_WIDTH, Sym.PASS_LANE_AZIMUTH, Sym.PASS_LANE_COUNT],
+    // A ribbon: three lanes each way, one through the axis and one 200 mm each side of it.
+    kinds: [Kind.TUBE_BUNDLE], focus: 'B', specimen: withBundle({ ...BUNDLE, ...LANES, pass_lane_parallel_count: 3, pass_lane_spacing: 200 }),
+    parameters: [
+      ...BUNDLE_PARAMETERS,
+      Sym.FILLET_WELD_LEG,
+      Sym.GROOVE_WELD_LEG,
+      Sym.PASS_LANE_WIDTH,
+      Sym.PASS_LANE_AZIMUTH,
+      Sym.PASS_LANE_COUNT,
+      Sym.PASS_LANE_PARALLEL_COUNT,
+      Sym.PASS_LANE_SPACING,
+    ],
     ports: ['tube-end:lower', 'tube-end:upper'],
     constructionDetails: [],
     note:
       'Draft kind. The bundle with the rows a pass partition plate stands across left out: every tube whose edge would stand nearer the lane\'s line than half pass_lane_width, ' +
       'so the clear gap tube edge to tube edge is at least w_p. pass_lane_count lanes run through the axis, equally spaced from pass_lane_azimuth: one for two passes, two for a four-pass quadrant. ' +
-      'Ribbon layouts — parallel lanes off the axis — are not covered yet. The tubesheet still drills its full pattern',
+      'A ribbon layout\'s lanes off the axis are pass_lane_parallel_count lanes each way, pass_lane_spacing apart centre to centre and centred on the axis: ' +
+      'three put one through the axis and one each side, two leave the axis in the tubes. Lanes nearer than a lane and a tube, or reaching past the outer tube limit, are refused. ' +
+      'The tubesheet still drills its full pattern',
   },
   {
     id: 'segmental_baffles', article: 'Shah & Sekulić §8.5.2', title: 'Single-segmental baffles', entry: 'component', status: 'captured',

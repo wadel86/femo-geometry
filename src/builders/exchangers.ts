@@ -21,7 +21,7 @@ import {
 } from '../definition.ts';
 import type { Solid, Vec3 } from '../kernel/GeometryKernel.ts';
 import { mm, requireWithinHost } from './placing.ts';
-import type { Idealisation, MountedBuilder, MountedContext, RunBuilder } from './types.ts';
+import { acrossLane, laneEdges, type Idealisation, type MountedBuilder, type MountedContext, type PassLanes, type RunBuilder } from './types.ts';
 import { PLANE } from './walls.ts';
 
 /** More than this and the stubs are thinned to the outermost rows: a picture, not a count. */
@@ -239,7 +239,7 @@ export const tubeBundle: MountedBuilder = (component, context) => {
   const length = stated ?? high - low;
   if (stated === undefined) notes.push(assumedNote(`Tube length not stated — drawn the length of ${context.host.name}`, Sym.TUBE_LENGTH_OUTER, mm(length)));
 
-  const lanes = passLanes(component, tube);
+  const lanes = passLanes(component, tube, limit);
   const pattern = lanes ? clearLanes(tubePattern(pitch, limit, angle), lanes, tube) : tubePattern(pitch, limit, angle);
   let centres = pattern;
   if (centres.length > MOST_TUBES) {
@@ -291,11 +291,12 @@ export const tubeBundle: MountedBuilder = (component, context) => {
   const axisFrame = { origin: [0, 0, 0] as Vec3, axis: [0, 0, 1] as Vec3 };
   const envelope = kernel.tube(axisFrame, 0, limit + tube / 2, span[0], span[1]);
   const subZones = (lanes?.azimuths ?? []).map((azimuth, k) => {
-    const r = (azimuth * Math.PI) / 180;
-    const half = Math.min(...pattern.map((c) => Math.abs(-c[0] * Math.sin(r) + c[1] * Math.cos(r)))) - tube / 2;
+    const offset = lanes?.offsets?.[k] ?? 0;
+    const { below, above } = laneEdges(pattern, azimuth, offset, tube);
+    const [lo, hi] = [offset - below, offset + above];
     const reach = limit + tube;
     const slab = kernel.extrude(
-      { start: [-reach, -half], steps: [{ kind: 'line', to: [reach, -half] }, { kind: 'line', to: [reach, half] }, { kind: 'line', to: [-reach, half] }] },
+      { start: [-reach, lo], steps: [{ kind: 'line', to: [reach, lo] }, { kind: 'line', to: [reach, hi] }, { kind: 'line', to: [-reach, hi] }] },
       span[0],
       span[1]
     );
@@ -330,8 +331,11 @@ export const tubeBundle: MountedBuilder = (component, context) => {
   };
 };
 
-/** The pass lanes a bundle states, or none: `w_p` wide, `n` of them through the axis. */
-function passLanes(component: ComponentDefinition, tube: number): { width: number; azimuths: number[] } | undefined {
+/**
+ * The pass lanes a bundle states, or none: `w_p` wide, `n` directions through the axis, and in each
+ * direction `p` parallel lanes `s` apart centred on it — a ribbon layout's lanes off the axis.
+ */
+function passLanes(component: ComponentDefinition, tube: number, limit: number): PassLanes | undefined {
   const width = optionalDimension(component, Sym.PASS_LANE_WIDTH);
   if (width === undefined) return undefined;
   const count = optionalDimension(component, Sym.PASS_LANE_COUNT) ?? 1;
@@ -342,17 +346,56 @@ function passLanes(component: ComponentDefinition, tube: number): { width: numbe
     throw new BuildError(component, `has a pass lane ${mm(width)} wide on ${mm(tube)} tubes`, scope('out_of_scope', Sym.PASS_LANE_WIDTH, `< ${mm(20 * tube)}`, mm(width)));
   }
   const first = optionalDimension(component, Sym.PASS_LANE_AZIMUTH) ?? 0;
-  return { width, azimuths: Array.from({ length: count }, (_, k) => first + (k * 180) / count) };
+  const azimuths = Array.from({ length: count }, (_, k) => first + (k * 180) / count);
+  const parallel = optionalDimension(component, Sym.PASS_LANE_PARALLEL_COUNT) ?? 1;
+  if (!Number.isInteger(parallel) || parallel < 1) {
+    throw new BuildError(
+      component,
+      `states ${parallel} parallel pass lanes`,
+      scope('out_of_scope', Sym.PASS_LANE_PARALLEL_COUNT, 'a whole number of lanes, 1 or more', String(parallel))
+    );
+  }
+  // One lane each way: exactly the lanes through the axis, with no offsets at all.
+  if (parallel === 1) return { width, azimuths };
+  const spacing = optionalDimension(component, Sym.PASS_LANE_SPACING);
+  if (spacing === undefined) {
+    throw new BuildError(
+      component,
+      `states ${parallel} parallel pass lanes and not how far apart`,
+      scope('out_of_scope', Sym.PASS_LANE_SPACING, 'stated, centre to centre', 'not stated')
+    );
+  }
+  // Two lanes nearer than a lane and a tube leave no row between them: one wide lane, not two.
+  if (spacing < width + tube) {
+    throw new BuildError(
+      component,
+      `has parallel pass lanes ${mm(spacing)} apart, ${mm(width)} wide on ${mm(tube)} tubes: no row of tubes between them`,
+      scope('out_of_scope', Sym.PASS_LANE_SPACING, `≥ ${mm(width + tube)}, a lane and a tube`, mm(spacing))
+    );
+  }
+  const outermost = ((parallel - 1) / 2) * spacing;
+  if (outermost + width / 2 >= limit) {
+    throw new BuildError(
+      component,
+      `puts its outermost pass lane ${mm(outermost)} off the axis, outside a bundle of ${mm(limit)} outer tube limit radius`,
+      scope('out_of_scope', Sym.PASS_LANE_SPACING, `< ${mm(((limit - width / 2) * 2) / (parallel - 1))}`, mm(spacing))
+    );
+  }
+  const across = Array.from({ length: parallel }, (_, j) => (j - (parallel - 1) / 2) * spacing);
+  return {
+    width,
+    azimuths: azimuths.flatMap((a) => across.map(() => a)),
+    offsets: azimuths.flatMap(() => across),
+  };
 }
 
 /**
  * The pattern with every tube left out whose edge would stand in a lane: a centre nearer the
  * lane's line than half the lane plus half a tube, so the clear gap is at least `w_p`.
  */
-export function clearLanes(centres: readonly Vec3[], lanes: { width: number; azimuths: readonly number[] }, tube: number): Vec3[] {
+export function clearLanes(centres: readonly Vec3[], lanes: PassLanes, tube: number): Vec3[] {
   const reach = (lanes.width + tube) / 2 - 1e-9;
-  const normals = lanes.azimuths.map((a) => [-Math.sin((a * Math.PI) / 180), Math.cos((a * Math.PI) / 180)] as const);
-  return centres.filter((c) => normals.every(([nx, ny]) => Math.abs(c[0] * nx + c[1] * ny) >= reach));
+  return centres.filter((c) => lanes.azimuths.every((a, k) => Math.abs(acrossLane(c, a, lanes.offsets?.[k] ?? 0)) >= reach));
 }
 
 /**

@@ -223,6 +223,14 @@ export const Sym = {
   PASS_LANE_AZIMUTH: 'pass_lane_azimuth',
   /** How many lanes, equally spaced through the axis; absent, 1. Two make a four-pass quadrant. */
   PASS_LANE_COUNT: 'pass_lane_count',
+  /**
+   * How many parallel lanes run each way, centred on the axis; absent, 1 — the lane through it.
+   * Three make a ribbon layout's: one through the axis and one each side at `pass_lane_spacing`.
+   * An even count leaves the axis itself in the tubes, a lane at half a spacing each side.
+   */
+  PASS_LANE_PARALLEL_COUNT: 'pass_lane_parallel_count',
+  /** Centre to centre between two neighbouring parallel lanes; needed once there are two or more. */
+  PASS_LANE_SPACING: 'pass_lane_spacing',
   // Single-segmental baffles, in Shah & Sekulić's letters (§8.5.2).
   /** l_c: the window's height, from the shell's inside wall to the cut. */
   BAFFLE_CUT_LENGTH: 'baffle_cut_length',

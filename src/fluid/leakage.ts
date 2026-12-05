@@ -7,7 +7,7 @@
 // parts as drawn: the exact annuli, the tubes the pattern really puts in the window or the baffle,
 // the outer tube limit the rows really reach. The two differ by what the book idealises, and the
 // difference is the point of carrying both. Millimetres and square millimetres throughout.
-import type { BaffleSet, TubeBundle } from '../builders/types.ts';
+import { laneEdges, type BaffleSet, type TubeBundle } from '../builders/types.ts';
 import { clearLanes, tubePattern } from '../builders/exchangers.ts';
 import type { Vec3 } from '../kernel/GeometryKernel.ts';
 
@@ -120,12 +120,19 @@ export function leakageOf(baffles: BaffleSet, bundle: TubeBundle): LeakageReport
   const flow = baffles.baffles[0]?.windowAzimuth ?? 0;
   let parallel = 0;
   let laneGap = 0;
-  for (const azimuth of bundle.lanes?.azimuths ?? []) {
+  for (const [k, azimuth] of (bundle.lanes?.azimuths ?? []).entries()) {
     const s = Math.abs(Math.sin((azimuth - flow) * DEG));
     if (s < 0.02) {
       parallel++;
-      const r = azimuth * DEG;
-      laneGap += 2 * (Math.min(...centres.map((c) => Math.abs(-c[0] * Math.sin(r) + c[1] * Math.cos(r)))) - d / 2);
+      const offset = bundle.lanes?.offsets?.[k] ?? 0;
+      if (offset === 0) {
+        const r = azimuth * DEG;
+        laneGap += 2 * (Math.min(...centres.map((c) => Math.abs(-c[0] * Math.sin(r) + c[1] * Math.cos(r)))) - d / 2);
+      } else {
+        // Off the axis the rows either side of a lane need not stand alike: each edge is its own.
+        const { below, above } = laneEdges(centres, azimuth, offset, d);
+        laneGap += below + above;
+      }
     } else if (s < 0.98) {
       notes.push(`A pass lane at ${azimuth}° runs neither along nor across the crossflow at ${flow}°: not counted in N_p`);
     }
