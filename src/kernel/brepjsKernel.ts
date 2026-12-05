@@ -294,6 +294,12 @@ class BrepjsKernel implements GeometryKernel {
     return unwrap(measureVolume(asShape(solid)));
   }
 
+  distance(a: Solid, b: Solid): number {
+    // OpenCascade's BRepExtrema, through occt-wasm: a brepjs shape's `wrapped.id` is its handle.
+    const handle = (s: Solid) => (asShape(s).wrapped as { id: number }).id as ShapeHandle;
+    return this.occt.distanceBetween(handle(a), handle(b));
+  }
+
   solidsOf(shape: Solid): Solid[] {
     return getSolids(asShape(shape)).map(asSolid);
   }

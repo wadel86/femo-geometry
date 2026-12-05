@@ -221,6 +221,9 @@ export interface GeometryKernel {
 
   volume(solid: Solid): number;
 
+  /** The shortest distance between two solids, 0 where they touch or overlap. */
+  distance(a: Solid, b: Solid): number;
+
   bounds(solid: Solid): Bounds;
 
   /** The separate solids a shape holds: what a cut leaves when it parts a body in pieces. */

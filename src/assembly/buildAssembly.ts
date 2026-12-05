@@ -26,6 +26,7 @@ import {
   type Scope,
 } from '../definition.ts';
 import { MOUNTED_BUILDERS } from '../builders/mounted.ts';
+import { OPENING_CLEARANCE, mm } from '../builders/placing.ts';
 import { RUN_BUILDERS } from '../builders/runParts.ts';
 import { cylinderSurface } from '../builders/walls.ts';
 import type {
@@ -431,7 +432,7 @@ export class AssemblyBuilder {
     }
 
     // ---------------------------------------------------------------- mounted parts
-    const openingsByHost = new Map<string, { opening: Opening; tool: Solid; key: string; addition?: Solid }[]>();
+    const openingsByHost = new Map<string, HostOpening[]>();
     const unplacedOnHost = new Map<string, number>();
 
     for (const component of definition.components) {
@@ -632,7 +633,9 @@ export class AssemblyBuilder {
       const entry = runParts.get(component.id);
       if (!entry) return;
 
-      const openings = (openingsByHost.get(component.id) ?? []).sort((a, b) => (a.key < b.key ? -1 : 1));
+      const openings = this.clearOfEachOther(component, entry, openingsByHost.get(component.id) ?? [], byId, results).sort(
+        (a, b) => (a.key < b.key ? -1 : 1)
+      );
       const notes = [...entry.part.notes];
       let solid = entry.part.solid;
       let status: PartStatus = 'drawn';
@@ -751,6 +754,70 @@ export class AssemblyBuilder {
       return { anchor: 'head_crown', axialOffset: index === 0 ? 0 : spread * 0.6 * high, azimuth };
     }
     return { anchor: 'shell_side', axialOffset: low + (0.2 + 0.6 * spread) * (high - low), azimuth };
+  }
+
+  /**
+   * The openings of one host that keep {@link OPENING_CLEARANCE} of metal between them. Two holes
+   * whose edges meet, or nearly do, leave one outline touching the other at a point: the same
+   * defect as an edge on the host's boundary (see `requireClearOfBoundary`), and refused the same
+   * way, never nudged. Measured on the metal each hole removes — the host's wall where its tool
+   * cuts it — so a gap is metal, whatever the angle the necks meet the wall at. Of a pair, the
+   * part stated later in the definition is the one refused, and the rest are still cut.
+   */
+  private clearOfEachOther(
+    host: ComponentDefinition,
+    entry: { readonly part: RunPart; readonly key: string },
+    openings: readonly HostOpening[],
+    byId: ReadonlyMap<string, ComponentDefinition>,
+    results: Map<string, BuiltPart>
+  ): HostOpening[] {
+    if (openings.length < 2) return [...openings];
+    const order = (o: HostOpening) => [...byId.keys()].indexOf(o.opening.componentId);
+    const plugs = new Map<HostOpening, { solid: Solid; bounds: Bounds } | null>();
+    const plugOf = (o: HostOpening) => {
+      if (!plugs.has(o)) {
+        let plug: { solid: Solid; bounds: Bounds } | null = null;
+        try {
+          const solid = this.remember(this.piercedCache, `${entry.key}|plug|${o.key}`, () => this.kernel.intersect(entry.part.solid, o.tool));
+          plug = { solid, bounds: this.kernel.bounds(solid) };
+        } catch {
+          // Nothing of the wall in the tool's way: nothing to touch either. The cut decides.
+        }
+        plugs.set(o, plug);
+      }
+      return plugs.get(o)!;
+    };
+    const kept: HostOpening[] = [];
+    for (const o of [...openings].sort((a, b) => order(a) - order(b))) {
+      const own = plugOf(o);
+      const clash = own
+        ? kept
+            .map((k) => ({ k, plug: plugOf(k) }))
+            .filter(({ plug }) => plug && boxGap(own.bounds, plug.bounds) < OPENING_CLEARANCE)
+            .map(({ k, plug }) => ({ k, gap: this.kernel.distance(own.solid, plug!.solid) }))
+            .find(({ gap }) => gap < OPENING_CLEARANCE - 1e-9)
+        : undefined;
+      if (!clash) {
+        kept.push(o);
+        continue;
+      }
+      const component = byId.get(o.opening.componentId)!;
+      const other = clash.k.opening.name;
+      const touching = clash.gap < 1e-6;
+      const error = new AnchorError(
+        component,
+        touching
+          ? `its opening meets ${other}'s on ${host.name}: the two holes touch or run into each other — move them at least ${mm(OPENING_CLEARANCE)} apart, or make them one opening`
+          : `its opening's edge is ${mm(clash.gap)} from ${other}'s on ${host.name}: tangent, which leaves one hole's outline touching the other's — move them at least ${mm(OPENING_CLEARANCE - clash.gap)} further apart`,
+        scope('out_of_scope', `opening edge to ${other}'s opening on ${host.name}`, `≥ ${mm(OPENING_CLEARANCE)}, clear of it`, mm(clash.gap))
+      );
+      const built = results.get(component.id);
+      results.set(component.id, {
+        ...failed(component, error),
+        ...(built ? { transform: built.transform, placement: built.placement } : {}),
+      });
+    }
+    return kept;
   }
 
   private remember<T>(cache: Map<string, T>, key: string, make: () => T): T {
@@ -1137,6 +1204,20 @@ function failed(component: ComponentDefinition, error: unknown): BuiltPart {
     // A kernel exception is the entry failing inside its own range: no parameter to blame.
     scope: (named && error.scope) || scope('out_of_scope', 'geometry', 'built by the kernel', errorMessage(error)),
   };
+}
+
+/** An opening on its way into its host: what it is, the tool it is cut with, its cache key. */
+interface HostOpening {
+  readonly opening: Opening;
+  readonly tool: Solid;
+  readonly key: string;
+  readonly addition?: Solid;
+}
+
+/** How far apart two boxes are: 0 where they touch or overlap. A lower bound on the solids' gap. */
+function boxGap(a: Bounds, b: Bounds): number {
+  const axis = (i: 0 | 1 | 2) => Math.max(0, a.min[i] - b.max[i], b.min[i] - a.max[i]);
+  return Math.hypot(axis(0), axis(1), axis(2));
 }
 
 function errorMessage(error: unknown): string {
