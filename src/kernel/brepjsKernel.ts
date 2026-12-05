@@ -4,6 +4,10 @@
 // pen, its Result type, its branded shape types, its face and edge hashes — stops here.
 import {
   OcctWasmAdapter,
+  castShape,
+  getKernel,
+  pointOnSurface,
+  normalAt,
   circle,
   compound,
   helix,
@@ -65,6 +69,7 @@ import type {
   Projection,
   Sheet,
   Solid,
+  SurfaceGrid,
   StepOptions,
   StepProduct,
   SurfaceKind,
@@ -413,6 +418,18 @@ class BrepjsKernel implements GeometryKernel {
     };
   }
 
+  surfaceGrid(solid: Solid, faceId: number, nu: number, nv: number): SurfaceGrid | null {
+    const found = getFaces(asShape(solid)).find((candidate: Shape) => getHashCode(candidate) === faceId);
+    if (found === undefined) return null;
+    const face = found as Parameters<typeof pointOnSurface>[0];
+    const at = (i: number, n: number) => (n > 1 ? i / (n - 1) : 0.5);
+    const points = Array.from({ length: nu }, (_, i) =>
+      Array.from({ length: nv }, (_, j) => toVec3(pointOnSurface(face, at(i, nu), at(j, nv))))
+    );
+    // normalAt follows the face's orientation: it points out of the material.
+    return { points, normals: points.map((row) => row.map((point) => toVec3(normalAt(face, point)))) };
+  }
+
   isValid(solid: Solid): boolean {
     return isValid(asShape(solid));
   }
@@ -428,6 +445,11 @@ class BrepjsKernel implements GeometryKernel {
         ? this.assemblyStep(parts, options.assembly)
         : unwrap(exportSTEPConfigured(parts, { unit: 'mm', modelUnit: 'mm' }));
     return options.nameSolids ? nameRepresentationItems(step) : step;
+  }
+
+  importStep(text: string): Solid[] {
+    const roots = getKernel().importSTEP(text);
+    return roots.flatMap((root) => getSolids(castShape(root)).map((solid: Shape) => solid as unknown as Solid));
   }
 
   /**

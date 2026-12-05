@@ -130,6 +130,13 @@ export interface EdgeGeometry extends EdgeInfo {
   readonly bounds: Bounds;
 }
 
+/** A face's surface sampled over its UV box: `points[i][j]` at the i-th u and the j-th v. */
+export interface SurfaceGrid {
+  readonly points: readonly (readonly Vec3[])[];
+  /** Unit normals at the same points, pointing OUT of the solid's material. */
+  readonly normals: readonly (readonly Vec3[])[];
+}
+
 /** The faces and edges of a solid, measured and not meshed; ids match `tessellate`'s. */
 export interface Topology {
   readonly faces: readonly FaceGeometry[];
@@ -267,6 +274,16 @@ export interface GeometryKernel {
 
   topology(solid: Solid): Topology;
 
+  /**
+   * Points on the surface under one of a solid's faces, `nu` × `nv` over the box of the face's
+   * UV parameters: one row per value of u, each row running along v. For every surface of
+   * revolution OpenCascade parameterises — cylinder, cone, sphere, torus, revolved curve — u is
+   * the angle and v runs along the meridian, so a row IS a meridian. The surface is evaluated
+   * where the face is trimmed away too: what is read is the shape of the surface, not of the
+   * face. Null when the solid has no face of that id.
+   */
+  surfaceGrid(solid: Solid, faceId: number, nu: number, nv: number): SurfaceGrid | null;
+
   /** Whether the solid passes the kernel's own check: closed, oriented, self-consistent. */
   isValid(solid: Solid): boolean;
 
@@ -275,6 +292,13 @@ export interface GeometryKernel {
    * whoever meshes them decides where they are joined.
    */
   exportStep(products: readonly StepProduct[], options?: StepOptions): string;
+
+  /**
+   * The solids of a STEP file, in the order the file gives them: every root, its assemblies
+   * flattened, its placements applied. Lengths are millimetres whatever unit the file declares.
+   * Sheets and wires the file carries besides are dropped — a vessel is read from its solids.
+   */
+  importStep(text: string): Solid[];
 }
 
 /**
