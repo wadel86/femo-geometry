@@ -50,7 +50,7 @@ import { headDetails } from '../drawing/headDetails.ts';
 import { nozzleDetails } from '../drawing/nozzleDetails.ts';
 import { shellDevelopment } from '../drawing/shellDevelopment.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
-import { ImportError, recogniseVessel } from '../import/recognise.ts';
+import { ImportError, measuredInto, recogniseVessel } from '../import/recognise.ts';
 import { createBrepjsKernel } from '../kernel/brepjsKernel.ts';
 
 const PORT = Number(process.env.GEOMETRY_PORT ?? 8095);
@@ -194,7 +194,8 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     } catch (error) {
       throw new BadRequest(`OpenCascade could not read the STEP file: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const recognition = recogniseVessel(kernel, solids);
+    // A support's distance to the nearest discontinuity is in no surface: measured off what was read.
+    const recognition = measuredInto(recogniseVessel(kernel, solids), builder);
     json(response, 200, { revision, ...recognition });
     console.log(
       `[geometry] ${path} ${solids.length} solids → ${recognition.definition.components.length} parts, ${recognition.notRead.length} not read, ${(performance.now() - startedAt).toFixed(0)} ms`

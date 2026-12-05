@@ -22,11 +22,21 @@
 //      next one facing away, a wider short one the pad's edge. Where the neck's axis crosses the
 //      vessel's outside surface, and at what angle to it, decides the host, the anchor and the
 //      geometry: radial, hillside, angled, perpendicular or axial (§4.5's five).
+//   5. WHAT STANDS ON IT — a lug is plates bearing on a course's outside: its faces there are
+//      patches of that course's outside surface, and its planes give the rest — the gussets'
+//      four sides facing round the vessel, the base plate's underside, the gussets' feet and their
+//      tops facing along it — whether the file gives it as three plates or one welded solid. A
+//      lug's distance to the nearest discontinuity is in no surface, so `measuredInto` measures it
+//      off the vessel read, as the layout does. What has no bore through any of its axes is a
+//      valve, a relief device or an instrument, and is said once as that, however it was drawn.
 //
 // What is not read is said, never guessed: a solid none of whose faces was used is reported with
 // where it is, and a neck whose axis fits none of the five geometries is reported with why.
+import type { AssemblyBuilder } from '../assembly/buildAssembly.ts';
 import type { AssemblyDefinition, ComponentDefinition, Placement } from '../definition.ts';
 import type { FaceGeometry, GeometryKernel, Solid, Vec3 } from '../kernel/GeometryKernel.ts';
+import { derivePorts } from '../ports/ports.ts';
+import { deriveZones } from '../ports/zones.ts';
 
 /** Rows round a face: enough to tell a whole turn from a patch. */
 const NU = 13;
@@ -139,11 +149,15 @@ interface Link {
 export function recogniseVessel(kernel: GeometryKernel, solids: readonly Solid[]): Recognition {
   if (solids.length === 0) throw new ImportError('The file holds no solid: a vessel is read from its solids');
   const sampled: Sampled[] = [];
+  const planes: { solid: number; face: FaceGeometry }[] = [];
   let size = 0;
   for (const [index, solid] of solids.entries()) {
     for (const face of kernel.topology(solid).faces) {
       size = Math.max(size, ...face.bounds.max.map(Math.abs), ...face.bounds.min.map(Math.abs));
-      if (face.surface === 'plane') continue;
+      if (face.surface === 'plane') {
+        planes.push({ solid: index, face });
+        continue;
+      }
       const grid = kernel.surfaceGrid(solid, face.id, NU, NV);
       if (grid) sampled.push({ solid: index, face, points: grid.points, normals: grid.normals });
     }
@@ -204,8 +218,13 @@ export function recogniseVessel(kernel: GeometryKernel, solids: readonly Solid[]
   const necks = necksOf(others, walls, run, zLow, zHigh, into, tol);
   const placements: Record<string, Placement> = {};
   const nozzles: { component: ComponentDefinition; placement: Placement; key: [number, number]; evidence: string; solids: number[] }[] = [];
+  const solidNecks: Neck[] = [];
   for (const neck of necks) {
     const result = nozzleOf(neck, parts, profiles, walls, tol);
+    if ('noBore' in result) {
+      solidNecks.push(neck);
+      continue;
+    }
     if ('why' in result) {
       notRead.push({ what: result.what, why: result.why, solids: neck.solids });
       continue;
@@ -219,6 +238,45 @@ export function recogniseVessel(kernel: GeometryKernel, solids: readonly Solid[]
     placements[id] = nozzle.placement;
     for (const solid of nozzle.solids) used.add(solid);
     read.push({ id, kind: nozzle.component.kind, evidence: nozzle.evidence });
+  }
+
+  // What has the vessel's surfaces round it but no bore through it: a valve, a relief device, an
+  // instrument — drawn with several cylinders about several axes, and still one thing standing on
+  // the vessel. Said once, as that thing, rather than once per axis as a neck that lost its bore.
+  const pointsOf = solidPoints(kernel, solids, sampled, planes, local);
+  const gap = Math.max(1, 10 * tol);
+  const fittingSolids = [...new Set(solidNecks.flatMap((n) => n.solids))].filter((s) => !used.has(s));
+  for (const group of touching(fittingSolids, pointsOf, gap)) {
+    const axes = solidNecks.filter((n) => n.solids.some((s) => group.includes(s))).length;
+    notRead.push({
+      what: `a fitting with no bore (solid${group.length > 1 ? 's' : ''} ${group.map((s) => s + 1).join(', ')})`,
+      why:
+        `no cylinder about ${axes > 1 ? `any of its ${axes} axes` : 'its axis'} faces that axis, so nothing passes through it: ` +
+        `a valve, a relief device or an instrument is not a nozzle, and what it is set at is in no surface — add it in the modeller; ` +
+        `it lies ${boxOf(group.flatMap(pointsOf))}`,
+      solids: group,
+    });
+  }
+
+  // The supports: plates bearing on a course's outside, read by the planes they are made of.
+  const lugs: { component: ComponentDefinition; placement: Placement; key: [number, number, number]; evidence: string; solids: number[] }[] = [];
+  const candidates = solids.map((_, index) => index).filter((index) => !used.has(index) && !notRead.some((n) => n.solids.includes(index)));
+  for (const group of touching(candidates, pointsOf, gap)) {
+    const result = lugOf(group, kernel, solids, sampled, planes, parts, into, tol);
+    if (result === null) continue;
+    if ('why' in result) {
+      notRead.push({ what: result.what, why: result.why, solids: group });
+      continue;
+    }
+    lugs.push({ ...result, solids: group });
+  }
+  lugs.sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2]);
+  for (const [index, lug] of lugs.entries()) {
+    const id = `L${index + 1}`;
+    components.push({ ...lug.component, id, name: `${id} lug`, position: parts.length + nozzles.length + index });
+    placements[id] = lug.placement;
+    for (const solid of lug.solids) used.add(solid);
+    read.push({ id, kind: lug.component.kind, evidence: lug.evidence });
   }
 
   const unused = solids.map((_, index) => index).filter((index) => !used.has(index) && !notRead.some((n) => n.solids.includes(index)));
@@ -856,7 +914,8 @@ function nozzleOf(
   tol: number
 ):
   | { component: ComponentDefinition; placement: Placement; key: [number, number]; evidence: string }
-  | { what: string; why: string } {
+  | { what: string; why: string }
+  | { noBore: true } {
   const at = `a neck about an axis through (${neck.origin.map(fmt).join(', ')})`;
   // One cylinder however many faces it was cut into: a neck through a fused wall is two, inside
   // and outside, and its length is theirs together.
@@ -868,7 +927,8 @@ function nozzleOf(
   }
   const bores = faces.filter((f) => f.facing < 0).sort((a, b) => a.radius - b.radius);
   const bore = bores[0];
-  if (!bore) return { what: at, why: 'no cylinder about it faces its axis: it has no bore' };
+  // Solid all through: not a nozzle at all, and said as the fitting it belongs to.
+  if (!bore) return { noBore: true };
   const neckOutside = faces.filter((f) => f.facing > 0 && f.radius > bore.radius + tol).sort((a, b) => a.radius - b.radius)[0];
   if (!neckOutside) return { what: at, why: `nothing outside its Ø${fmt(2 * bore.radius)} bore: it has no wall` };
 
@@ -1078,6 +1138,228 @@ function normalOnHead(g: Extract<PartGeometry, { kind: 'head' }>, p: P2): P2 {
     }
   }
   return [best.normal[0], g.facing * best.normal[1]];
+}
+
+// ─── 5. what stands on the vessel without passing through it ─────────────────────────────────
+
+/** Every point sampled off a solid, curved faces and plane ones, in the vessel's frame; once each. */
+function solidPoints(
+  kernel: GeometryKernel,
+  solids: readonly Solid[],
+  sampled: readonly Sampled[],
+  planes: readonly { solid: number; face: FaceGeometry }[],
+  local: (p: Vec3) => Vec3
+): (solid: number) => Vec3[] {
+  const cache = new Map<number, Vec3[]>();
+  return (solid) => {
+    let points = cache.get(solid);
+    if (!points) {
+      points = sampled.filter((s) => s.solid === solid).flatMap((s) => s.points.flat().map(local));
+      for (const p of planes) {
+        if (p.solid !== solid) continue;
+        const grid = kernel.surfaceGrid(solids[solid]!, p.face.id, 3, 3);
+        if (grid) points.push(...grid.points.flat().map(local));
+      }
+      cache.set(solid, points);
+    }
+    return points;
+  };
+}
+
+/** The solids in groups that touch, box to box within `gap`: plates welded into one support. */
+function touching(ids: readonly number[], pointsOf: (solid: number) => Vec3[], gap: number): number[][] {
+  const boxes = ids.map((id) => {
+    const points = pointsOf(id);
+    return [0, 1, 2].map((k) => [Math.min(...points.map((p) => p[k]!)), Math.max(...points.map((p) => p[k]!))] as const);
+  });
+  const parent = ids.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      if (boxes[i]!.every(([lo, hi], k) => lo <= boxes[j]![k]![1] + gap && boxes[j]![k]![0] <= hi + gap)) parent[root(i)] = root(j);
+    }
+  }
+  const groups = new Map<number, number[]>();
+  ids.forEach((id, i) => groups.set(root(i), [...(groups.get(root(i)) ?? []), id]));
+  return [...groups.values()].map((g) => g.sort((a, b) => a - b)).sort((a, b) => a[0]! - b[0]!);
+}
+
+/** Where a set of points lies, in the vessel's frame, in words. */
+function boxOf(points: readonly Vec3[]): string {
+  const rs = points.map((p) => Math.hypot(p[0], p[1]));
+  const zs = points.map((p) => p[2]);
+  return `between ${fmt(Math.min(...zs))} and ${fmt(Math.max(...zs))} along the axis, ${fmt(Math.min(...rs))} to ${fmt(Math.max(...rs))} from it`;
+}
+
+/** Plane values within `eps` of each other as one level: the faces of one plate on one plane. */
+function levels(values: readonly number[], eps: number): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  const out: number[][] = [];
+  for (const v of sorted) {
+    const last = out.at(-1);
+    if (last && v - last.at(-1)! < eps) last.push(v);
+    else out.push([v]);
+  }
+  return out.map((l) => l.reduce((a, b) => a + b, 0) / l.length);
+}
+
+/**
+ * A lug — two gussets on a base plate, bearing on a course's outside — read from the planes it
+ * is made of, whether the file gives it as three plates or as one welded solid: the gussets'
+ * sides are four planes facing round the vessel, the base plate's underside, the gussets' feet
+ * and their tops three planes facing along it. What bears on no course is not a lug, and is
+ * left to be reported as an unread solid.
+ */
+function lugOf(
+  group: readonly number[],
+  kernel: GeometryKernel,
+  solids: readonly Solid[],
+  sampled: readonly Sampled[],
+  planes: readonly { solid: number; face: FaceGeometry }[],
+  parts: readonly RunPart[],
+  into: Into,
+  tol: number
+): { component: ComponentDefinition; placement: Placement; key: [number, number, number]; evidence: string } | { what: string; why: string } | null {
+  // The faces it bears on the vessel with: patches of a course's outside, facing the axis.
+  const contacts: { wall: Wall; host: number }[] = [];
+  for (const s of sampled) {
+    if (!group.includes(s.solid)) continue;
+    const wall = asWall(s, into, tol);
+    if (!wall || wall.facing > 0 || wall.turn >= WHOLE_TURN) continue;
+    const [a, b] = [wall.meridian[0]!, wall.meridian.at(-1)!];
+    if (Math.abs(a[0] - b[0]) > tol) continue;
+    const host = parts.findIndex((p) => {
+      const g = p.geometry;
+      return (
+        g?.kind === 'cylinder' &&
+        Math.abs(g.radius + g.thickness - a[0]) < 10 * tol &&
+        Math.min(a[1], b[1]) >= p.z[0] - 10 * tol &&
+        Math.max(a[1], b[1]) <= p.z[1] + 10 * tol
+      );
+    });
+    if (host >= 0) contacts.push({ wall, host });
+  }
+  if (contacts.length === 0) return null;
+  const solidsText = `solid${group.length > 1 ? 's' : ''} ${group.map((s) => s + 1).join(', ')}`;
+  const hosts = [...new Set(contacts.map((c) => c.host))];
+  if (hosts.length > 1) {
+    return { what: `a support (${solidsText})`, why: `it bears on ${hosts.map((h) => parts[h]!.id).join(' and ')} at once: a lug is read on one course` };
+  }
+  const host = parts[hosts[0]!]!;
+  const g = host.geometry as Extract<PartGeometry, { kind: 'cylinder' }>;
+  const outside = g.radius + g.thickness;
+  const what = `a support on ${host.id} (${solidsText})`;
+
+  const plates: { points: Vec3[]; normal: Vec3 }[] = [];
+  for (const p of planes) {
+    if (!group.includes(p.solid)) continue;
+    const grid = kernel.surfaceGrid(solids[p.solid]!, p.face.id, 3, 3);
+    if (grid) plates.push({ points: grid.points.flat().map(into.local), normal: into.turn(grid.normals[1]![1]!) });
+  }
+  const contactPoints = contacts.flatMap((c) => c.wall.members.flatMap((m) => m.points.flat().map(into.local)));
+  const mean = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  let phi = Math.atan2(mean(contactPoints.map((p) => p[1])), mean(contactPoints.map((p) => p[0])));
+  const eps = 10 * tol;
+  const planesAt = (angle: number) => {
+    const u: Vec3 = [Math.cos(angle), Math.sin(angle), 0];
+    const w: Vec3 = [-Math.sin(angle), Math.cos(angle), 0];
+    const sides: { at: number; r: number }[] = [];
+    const along: number[] = [];
+    let other = 0;
+    for (const plate of plates) {
+      if (Math.abs(dot(plate.normal, w)) > 0.999) {
+        sides.push({ at: mean(plate.points.map((p) => dot(p, w))), r: mean(plate.points.map((p) => dot(p, u))) });
+      } else if (Math.abs(plate.normal[2]) > 0.999) along.push(mean(plate.points.map((p) => p[2])));
+      else if (Math.abs(dot(plate.normal, u)) <= 0.999) other++;
+    }
+    return { u, ws: levels(sides.map((x) => x.at), eps), r: mean(sides.map((x) => x.r)), zs: levels(along, eps), other };
+  };
+  // Centred on its own middle plane: the contact's mean is, for a lug square to the course.
+  let read = planesAt(phi);
+  if (read.ws.length === 4) {
+    phi += (read.ws[0]! + read.ws[3]!) / 2 / read.r;
+    read = planesAt(phi);
+  }
+  if (read.other > 0) return { what, why: 'a plate of it faces neither along the vessel, round it nor out from it: a lug of square plates is read, nothing else' };
+  if (read.ws.length !== 4) {
+    return { what, why: `its sides face round the vessel on ${read.ws.length} planes, where a lug's two gussets have four` };
+  }
+  if (read.zs.length !== 3) {
+    return { what, why: `it faces along the vessel on ${read.zs.length} planes, where a lug's base plate and gussets have three: the plate's underside, the gussets' feet and their tops` };
+  }
+  const [w1, w2, w3, w4] = read.ws as [number, number, number, number];
+  const [z0, z1, z2] = read.zs as [number, number, number];
+  if (Math.abs((w1 + w4) / 2) > eps) return { what, why: 'its gussets do not stand either side of one plane through the vessel\'s axis' };
+  const thickness = w2 - w1;
+  if (Math.abs(w4 - w3 - thickness) > eps) return { what, why: `its gussets are ${fmt(thickness)} and ${fmt(w4 - w3)} thick: a lug's two are alike` };
+  if (!(z1 - z0 < z2 - z1)) return { what, why: 'its thin plate is above its gussets: a lug stands its gussets on its base plate' };
+  const spacing = (w3 + w4 - w1 - w2) / 2;
+  const height = z2 - z1;
+  const base = z1 - z0;
+  // Out to the gussets' far ends, from the course's outside.
+  const projection = Math.max(...plates.flatMap((p) => p.points.map((q) => dot(q, read.u)))) - outside;
+  const middle = (z1 + z2) / 2;
+  const azimuth = azimuthOf(phi * DEG);
+  const offset = round(middle - host.z[0]);
+  return {
+    component: {
+      id: '',
+      name: '',
+      kind: 'lug_support',
+      position: 0,
+      hostId: host.id!,
+      dimensions: {
+        support_lug_height: round(height),
+        support_lug_projection: round(projection),
+        support_lug_gusset_spacing: round(spacing),
+        support_lug_gusset_thickness: round(thickness),
+        support_lug_base_plate_thickness: round(base),
+      },
+    },
+    placement: { anchor: 'shell_side', axialOffset: offset, azimuth },
+    key: [parts.indexOf(host), middle, azimuth],
+    evidence:
+      `two gussets ${fmt(thickness)} thick ${fmt(spacing)} apart, ${fmt(height)} tall, ${fmt(projection)} out from ${host.id}, ` +
+      `on a base plate ${fmt(base)} thick; ${fmt(offset)} up it at ${fmt(azimuth)}°`,
+  };
+}
+
+const MEASURED: readonly { symbol: string; words: string }[] = [
+  { symbol: 'support_to_discontinuity', words: 'to the nearest discontinuity' },
+  { symbol: 'saddle_distance', words: 'to the nearer tangent line' },
+];
+
+/**
+ * The distances a support's rule needs and a file cannot state — §4.15.5.5's from a lug to the
+ * nearest discontinuity, §4.15.3's from a saddle to the tangent line — measured off the vessel
+ * read, exactly as the layout measures them for a vessel drawn in the modeller. Only where a
+ * support was read: the rest of the definition is returned as it was.
+ */
+export function measuredInto(recognition: Recognition, builder: AssemblyBuilder): Recognition {
+  const { definition } = recognition;
+  if (!definition.components.some((c) => c.kind === 'lug_support' || c.kind === 'saddle_support')) return recognition;
+  const model = builder.build(definition);
+  const { ports, joints } = derivePorts(definition, model);
+  const { measured } = deriveZones(definition, model, ports, joints);
+  const said = new Map<string, string>();
+  const components = definition.components.map((c) => {
+    const found: Record<string, number> = {};
+    const words: string[] = [];
+    for (const { symbol, words: text } of MEASURED) {
+      const value = measured[c.id]?.[symbol]?.value;
+      if (value === undefined || c.dimensions[symbol] !== undefined) continue;
+      found[symbol] = round(value);
+      words.push(`${fmt(value)} ${text}`);
+    }
+    if (words.length === 0) return c;
+    said.set(c.id, words.join(', '));
+    return { ...c, dimensions: { ...c.dimensions, ...found } };
+  });
+  return {
+    ...recognition,
+    definition: { ...definition, components },
+    read: recognition.read.map((r) => (said.has(r.id) ? { ...r, evidence: `${r.evidence}; ${said.get(r.id)}, measured off the vessel read` } : r)),
+  };
 }
 
 function boundsOfSolid(sampled: readonly Sampled[], solid: number, local: (p: Vec3) => Vec3): string | null {
