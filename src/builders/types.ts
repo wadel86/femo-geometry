@@ -8,6 +8,44 @@ export type WallSurfaceKind = 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus'
  * read off it. Radii are meridional then circumferential for a wall of revolution — along its
  * axis then round it for a neck — null where the surface is straight that way.
  */
+/** A bundle's pass lanes: one entry per lane in `azimuths`, and in `offsets` where it is stated. */
+export interface PassLanes {
+  /** w_p: the clear gap across a lane, tube edge to tube edge. */
+  readonly width: number;
+  readonly azimuths: readonly number[];
+  /** Each lane's line from the axis, positive towards its azimuth + 90°; absent, all zero. */
+  readonly offsets?: readonly number[];
+}
+
+/**
+ * Where a centre stands across a lane: its distance from the lane's line, positive towards the
+ * lane's azimuth + 90°.
+ */
+export function acrossLane(centre: readonly number[], azimuth: number, offset: number): number {
+  const r = (azimuth * Math.PI) / 180;
+  return -centre[0]! * Math.sin(r) + centre[1]! * Math.cos(r) - offset;
+}
+
+/**
+ * The clear gap a lane actually has in a pattern, as the two edges of the rows either side of it:
+ * from the line, `below` back to the nearest tube's edge on the negative side, `above` on the other.
+ */
+export function laneEdges(centres: readonly (readonly number[])[], azimuth: number, offset: number, tube: number): { below: number; above: number } {
+  let below = Infinity;
+  let above = Infinity;
+  if (offset === 0) {
+    // Through the axis a pattern is symmetric: one half-gap serves both sides, as it always has.
+    const half = Math.min(...centres.map((c) => Math.abs(acrossLane(c, azimuth, 0)))) - tube / 2;
+    return { below: half, above: half };
+  }
+  for (const c of centres) {
+    const s = acrossLane(c, azimuth, offset);
+    if (s >= 0) above = Math.min(above, s);
+    if (s <= 0) below = Math.min(below, -s);
+  }
+  return { below: below - tube / 2, above: above - tube / 2 };
+}
+
 export interface WallSurface {
   readonly kind: WallSurfaceKind;
   readonly principalRadii: readonly [number | null, number | null];
@@ -361,8 +399,12 @@ export interface TubeBundle {
   readonly tubeThickness: number;
   /** Where the tubes end, along the host's axis in its frame: lower then upper. */
   readonly ends: readonly [number, number];
-  /** The pass lanes cleared from the pattern: their clear width and the azimuth each runs at. */
-  readonly lanes?: { readonly width: number; readonly azimuths: readonly number[] };
+  /**
+   * The pass lanes cleared from the pattern: their clear width, the azimuth each runs at and, for a
+   * lane off the axis, how far its line stands from it — positive towards azimuth + 90°. Without
+   * `offsets` every lane runs through the axis.
+   */
+  readonly lanes?: PassLanes;
   /** The design's own tube count, where it states one beside the drawn pattern (`N_t`). */
   readonly statedCount?: number;
 }
