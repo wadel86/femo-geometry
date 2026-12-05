@@ -7,8 +7,10 @@ import { test } from 'node:test';
 import { AssemblyBuilder } from '../src/assembly/buildAssembly.ts';
 import { stepOf } from '../src/assembly/resolve.ts';
 import type { AssemblyDefinition, ComponentDefinition, Placement } from '../src/definition.ts';
-import { ImportError, importVessel, recogniseVessel, type Recognition } from '../src/import/recognise.ts';
+import { ImportError, importVessel, measuredInto, recogniseVessel, type Recognition } from '../src/import/recognise.ts';
 import type { Solid } from '../src/kernel/GeometryKernel.ts';
+import { derivePorts } from '../src/ports/ports.ts';
+import { deriveZones } from '../src/ports/zones.ts';
 import { kernel, part } from './fixtures.ts';
 
 const builder = new AssemblyBuilder(kernel);
@@ -146,6 +148,95 @@ test('what is read builds: every part of the definition read is drawn', () => {
   assert.deepEqual(
     model.parts.filter((p) => p.status !== 'drawn').map((p) => `${p.componentId}: ${p.status}`),
     []
+  );
+});
+
+/** A vessel hung on four lugs, with a relief device on its top head: generic dimensions. */
+const LUG_AZIMUTHS = [30, 120, 210, 300];
+const lug = (id: string, azimuth: number) =>
+  part(
+    id,
+    'lug_support',
+    {
+      support_lug_height: 300,
+      support_lug_projection: 220,
+      support_lug_gusset_spacing: 160,
+      support_lug_gusset_thickness: 14,
+      support_lug_base_plate_thickness: 20,
+    },
+    20 + azimuth,
+    'S1'
+  );
+const onLugs: AssemblyDefinition = {
+  components: [
+    part('H1', 'ellipsoidal_head', { inside_diameter: 1200, head_height: 300, thickness: 12, straight_flange_length: 40 }, 0),
+    part('S1', 'cylindrical_shell', { inside_diameter: 1200, thickness: 12, course_length: 2400 }, 1),
+    part('H2', 'ellipsoidal_head', { inside_diameter: 1200, head_height: 300, thickness: 12, straight_flange_length: 40 }, 2),
+    ...LUG_AZIMUTHS.map((azimuth, i) => lug(`L${i + 1}`, azimuth)),
+    part('N1', 'radial_nozzle', { nozzle_inside_diameter: 150, nozzle_thickness: 11, nozzle_outward_projection: 220 }, 10, 'S1'),
+    part('N2', 'radial_nozzle', { nozzle_inside_diameter: 100, nozzle_thickness: 8, nozzle_outward_projection: 220 }, 11, 'S1'),
+    part('N3', 'radial_nozzle', { nozzle_inside_diameter: 80, nozzle_thickness: 7, nozzle_outward_projection: 200 }, 12, 'H1'),
+    part('PRV1', 'pressure_relief_device', { set_pressure: 1 }, 13, 'H2'),
+  ],
+  placements: {
+    ...Object.fromEntries(LUG_AZIMUTHS.map((azimuth, i) => [`L${i + 1}`, { anchor: 'shell_side', axialOffset: 1600, azimuth }])),
+    N1: { anchor: 'shell_side', axialOffset: 2100, azimuth: 0 },
+    N2: { anchor: 'shell_side', axialOffset: 500, azimuth: 180 },
+    N3: { anchor: 'head_crown', axialOffset: 0, azimuth: 0 },
+    PRV1: { anchor: 'head_crown', axialOffset: 350, azimuth: 90 },
+  },
+  reversed: [],
+};
+/** What a file can say of it: everything but the relief device, whose set pressure no surface carries. */
+const onLugsReadable: AssemblyDefinition = {
+  ...onLugs,
+  components: onLugs.components.filter((c) => c.kind !== 'pressure_relief_device'),
+};
+
+test('a vessel on lugs reads its lugs back — gussets, spacing, projection, base plate, where each stands — and says what the relief device is', () => {
+  const read = importVessel(kernel, fileOf(solidsOf(onLugs)));
+  assertSameVessel(read, onLugsReadable);
+  const lugs = read.read.filter((r) => r.kind === 'lug_support');
+  assert.equal(lugs.length, 4);
+  assert.match(lugs[0]!.evidence, /two gussets 14 thick 160 apart, 300 tall, 220 out from S1, on a base plate 20 thick/);
+  // The relief device is one fitting, however many solids and axes it is drawn with — never two broken necks.
+  assert.equal(read.notRead.length, 1);
+  assert.equal(read.notRead[0]!.solids.length, 5);
+  assert.match(read.notRead[0]!.what, /a fitting with no bore/);
+  assert.match(read.notRead[0]!.why, /a valve, a relief device or an instrument/);
+});
+
+test('a lug made as one welded solid reads as the same lug as one made of three plates', () => {
+  const solids = solidsOf(onLugs);
+  const isLugOf = (azimuth: number) => (s: Solid) => {
+    const { min, max } = kernel.bounds(s);
+    const [x, y] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
+    const off = Math.abs(((Math.atan2(y, x) * 180) / Math.PI - azimuth + 540) % 360 - 180);
+    return Math.hypot(x, y) > 612 && off < 10;
+  };
+  const welded = LUG_AZIMUTHS.map((azimuth) => solids.filter(isLugOf(azimuth)));
+  assert.deepEqual(welded.map((plates) => plates.length), [3, 3, 3, 3]);
+  const rest = solids.filter((s) => !welded.flat().includes(s));
+  const fused = welded.map(([first, ...others]) => others.reduce((body, s) => kernel.fuse(body, s), first!));
+  const read = recogniseVessel(kernel, [...rest, ...fused]);
+  assertSameVessel(read, onLugsReadable);
+});
+
+test('a lug read is given the distance §4.15.5.5 needs, measured off the vessel read as the layout measures it', () => {
+  const read = measuredInto(importVessel(kernel, fileOf(solidsOf(onLugs))), builder);
+  const built = builder.build(onLugsReadable);
+  const { ports, joints } = derivePorts(onLugsReadable, built);
+  const expected = deriveZones(onLugsReadable, built, ports, joints).measured;
+  const distances = (d: AssemblyDefinition) =>
+    d.components.filter((c) => c.kind === 'lug_support').map((c) => Math.round(c.dimensions.support_to_discontinuity! * 10) / 10).sort();
+  const want = LUG_AZIMUTHS.map((_, i) => Math.round(expected[`L${i + 1}`]!.support_to_discontinuity!.value * 10) / 10).sort();
+  assert.deepEqual(distances(read.definition), want);
+  assert.ok(want.every((d) => d > 0));
+  assert.match(read.read.find((r) => r.kind === 'lug_support')!.evidence, /to the nearest discontinuity, measured off the vessel read/);
+  // Nothing else is touched: the nozzles carry exactly what was read.
+  assert.deepEqual(
+    read.definition.components.filter((c) => c.kind === 'radial_nozzle'),
+    importVessel(kernel, fileOf(solidsOf(onLugs))).definition.components.filter((c) => c.kind === 'radial_nozzle')
   );
 });
 
