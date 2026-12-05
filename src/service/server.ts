@@ -22,6 +22,11 @@
 //                  'head_details': each formed head's section and plan, as it is ordered, its
 //                  holes where they meet its mean surface, with a marking-out table. 422 'No drawing'
 //                  where there is nothing to draw or it does not fit an A0 sheet
+//   POST /import   the STEP file itself, as the body → {revision, definition, frame, solids, read,
+//                  notRead}: the vessel read back from its solids' surfaces — the axis, the run,
+//                  the heads, the nozzles — as a definition to build and edit, with what each part
+//                  was read from and what was not read; 400 where the body is no STEP file, 422
+//                  'Not a vessel' with the reason where no vessel can be read from it
 //
 // Errors are RFC 7807 problem documents, as the platform's own are.
 import { createHash } from 'node:crypto';
@@ -45,12 +50,15 @@ import { headDetails } from '../drawing/headDetails.ts';
 import { nozzleDetails } from '../drawing/nozzleDetails.ts';
 import { shellDevelopment } from '../drawing/shellDevelopment.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
+import { ImportError, recogniseVessel } from '../import/recognise.ts';
 import { createBrepjsKernel } from '../kernel/brepjsKernel.ts';
 
 const PORT = Number(process.env.GEOMETRY_PORT ?? 8095);
 const HOST = process.env.GEOMETRY_HOST ?? '127.0.0.1';
 /** An assembly definition is a few kilobytes; anything past this is not one. */
 const MAX_BODY = 8 * 1024 * 1024;
+/** A STEP file of a whole vessel, every nozzle and support in it, is a few tens of megabytes. */
+const MAX_STEP = 64 * 1024 * 1024;
 
 /** The sheets of a vessel's drawing set, by the name POST /drawing asks for them. */
 const SHEETS: Record<string, typeof generalArrangement> = {
@@ -96,6 +104,8 @@ const server = createServer((request, response) => {
       problem(response, 422, 'Not ready for analysis', error.message, { refusals: error.refusals });
     } else if (error instanceof DrawingError) {
       problem(response, 422, 'No drawing', error.message);
+    } else if (error instanceof ImportError) {
+      problem(response, 422, 'Not a vessel', error.message);
     } else if (error instanceof FluidDomainError) {
       problem(response, 422, 'No fluid domain', error.message, { parameter: error.parameter });
     } else {
@@ -174,6 +184,23 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     console.log(`[geometry] ${path} ${sheet}, ${definition.components.length} components, ${(performance.now() - startedAt).toFixed(0)} ms`);
     return;
   }
+  if (request.method === 'POST' && path === '/import') {
+    const step = await body(request, MAX_STEP);
+    if (!/^\s*ISO-10303-21;/.test(step)) throw new BadRequest('The body is not a STEP file: it does not open with "ISO-10303-21;"');
+    const startedAt = performance.now();
+    let solids;
+    try {
+      solids = kernel.importStep(step);
+    } catch (error) {
+      throw new BadRequest(`OpenCascade could not read the STEP file: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const recognition = recogniseVessel(kernel, solids);
+    json(response, 200, { revision, ...recognition });
+    console.log(
+      `[geometry] ${path} ${solids.length} solids → ${recognition.definition.components.length} parts, ${recognition.notRead.length} not read, ${(performance.now() - startedAt).toFixed(0)} ms`
+    );
+    return;
+  }
   problem(response, 404, 'Not found', `No route ${request.method} ${path}`);
 }
 
@@ -204,14 +231,14 @@ function parse(raw: string): { definition: AssemblyDefinition; mode: GeometryMod
   };
 }
 
-function body(request: IncomingMessage): Promise<string> {
+function body(request: IncomingMessage, limit = MAX_BODY): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     request.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_BODY) {
-        reject(new BadRequest(`The body exceeds ${MAX_BODY} bytes`));
+      if (size > limit) {
+        reject(new BadRequest(`The body exceeds ${limit} bytes`));
         request.destroy();
         return;
       }
