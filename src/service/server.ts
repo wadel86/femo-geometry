@@ -12,6 +12,9 @@
 //                  chamber the opening `chamber` leads into: its manifest (format 'manifest', the
 //                  default) or its STEP ('step'); 422 with the input to change when it cannot be
 //                  derived
+//   POST /drawing  {definition, title?} → the general arrangement drawing (image/svg+xml): the
+//                  elevation by hidden-line removal, the orientation diagram, the dimensions, the
+//                  nozzle schedule and the title block, on an ISO A sheet
 //
 // Errors are RFC 7807 problem documents, as the platform's own are.
 import { createHash } from 'node:crypto';
@@ -30,6 +33,7 @@ import {
 import { DECLARATIONS, DRAFT_ENTRIES, OUT_OF_SCOPE, TUBE_MODEL } from '../catalogue/draftEntries.ts';
 import type { AssemblyDefinition } from '../definition.ts';
 import { applyConstructionDetails, withDetailNotes } from '../details/apply.ts';
+import { DrawingError, generalArrangement } from '../drawing/generalArrangement.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
 import { createBrepjsKernel } from '../kernel/brepjsKernel.ts';
 
@@ -72,6 +76,8 @@ const server = createServer((request, response) => {
       problem(response, 400, 'Bad request', error.message);
     } else if (error instanceof RefusedError) {
       problem(response, 422, 'Not ready for analysis', error.message, { refusals: error.refusals });
+    } else if (error instanceof DrawingError) {
+      problem(response, 422, 'No drawing', error.message);
     } else if (error instanceof FluidDomainError) {
       problem(response, 422, 'No fluid domain', error.message, { parameter: error.parameter });
     } else {
@@ -129,6 +135,20 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       response.end(step);
     }
     console.log(`[geometry] ${path} ${chamber} ${format}, ${(performance.now() - startedAt).toFixed(0)} ms`);
+    return;
+  }
+  if (request.method === 'POST' && path === '/drawing') {
+    const raw = await body(request);
+    const { definition: declared } = parse(raw);
+    const { title } = JSON.parse(raw) as { title?: unknown };
+    if (title !== undefined && typeof title !== 'string') throw new BadRequest('"title" is the vessel\'s name, a string');
+    const startedAt = performance.now();
+    const { definition, details } = applyConstructionDetails(declared);
+    const model = withDetailNotes(builder.build(definition), details);
+    const svg = generalArrangement(definition, model, kernel, { ...(title ? { title } : {}), revision });
+    response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': Buffer.byteLength(svg) });
+    response.end(svg);
+    console.log(`[geometry] ${path}, ${definition.components.length} components, ${(performance.now() - startedAt).toFixed(0)} ms`);
     return;
   }
   problem(response, 404, 'Not found', `No route ${request.method} ${path}`);

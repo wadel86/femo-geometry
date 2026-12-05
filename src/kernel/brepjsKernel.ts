@@ -62,6 +62,7 @@ import type {
   GeometryKernel,
   Point2,
   Profile,
+  Projection,
   Sheet,
   Solid,
   StepOptions,
@@ -298,6 +299,43 @@ class BrepjsKernel implements GeometryKernel {
     // OpenCascade's BRepExtrema, through occt-wasm: a brepjs shape's `wrapped.id` is its handle.
     const handle = (s: Solid) => (asShape(s).wrapped as { id: number }).id as ShapeHandle;
     return this.occt.distanceBetween(handle(a), handle(b));
+  }
+
+  project(solids: readonly Solid[], direction: Vec3, xAxis: Vec3, deflection: number): Projection {
+    const occt = this.occt;
+    const handle = (s: Solid) => (asShape(s).wrapped as { id: number }).id as ShapeHandle;
+    const xyz = (v: Vec3) => ({ x: v[0], y: v[1], z: v[2] });
+    // Edges sampled as polylines; the start and count of each are in floats, three per point.
+    const polylines = (edges: ShapeHandle): Point2[][] => {
+      // A class of edges the view has none of comes back as handle 0, which is no shape at all.
+      if (!edges) return [];
+      const sampled = occt.wireframe(edges, { deflection });
+      const lines: Point2[][] = [];
+      for (let i = 0; i < sampled.edgeCount; i++) {
+        const start = sampled.edgeGroups[3 * i]!;
+        const count = sampled.edgeGroups[3 * i + 1]!;
+        const line: Point2[] = [];
+        for (let j = start; j < start + count; j += 3) line.push([sampled.points[j]!, sampled.points[j + 1]!]);
+        if (line.length > 1) lines.push(line);
+      }
+      return lines;
+    };
+    const all = occt.makeCompound(solids.map(handle));
+    try {
+      const p = occt.projectEdges(all, xyz([0, 0, 0]), xyz(direction), xyz(xAxis));
+      try {
+        // Smooth edges are where two faces meet tangentially: drawn when seen, as a drawing does,
+        // and left out when hidden, where they would only cross the view with dashes.
+        return {
+          visible: [p.visibleOutline, p.visibleSharp, p.visibleSmooth].flatMap(polylines),
+          hidden: [p.hiddenOutline, p.hiddenSharp].flatMap(polylines),
+        };
+      } finally {
+        for (const h of Object.values(p)) if (h) occt.release(h);
+      }
+    } finally {
+      occt.release(all);
+    }
   }
 
   solidsOf(shape: Solid): Solid[] {

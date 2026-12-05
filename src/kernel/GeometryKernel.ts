@@ -136,6 +136,12 @@ export interface Topology {
   readonly edges: readonly EdgeGeometry[];
 }
 
+/** A view of solids on paper, in model millimetres: (x along the view's xAxis, y up the paper). */
+export interface Projection {
+  readonly visible: readonly (readonly Point2[])[];
+  readonly hidden: readonly (readonly Point2[])[];
+}
+
 /** One product of a STEP assembly: a component, named, made of separate solids. */
 export interface StepProduct {
   readonly name: string;
@@ -223,6 +229,14 @@ export interface GeometryKernel {
 
   /** The shortest distance between two solids, 0 where they touch or overlap. */
   distance(a: Solid, b: Solid): number;
+
+  /**
+   * The solids as a drawing sees them, by exact hidden-line removal: the edges and silhouettes
+   * seen from a camera on the `direction` side, `xAxis` being paper-right and paper-up
+   * `direction × xAxis`, as polylines in that plane, split into what is seen and what is hidden.
+   * Optional: a kernel without it draws no views, and says so.
+   */
+  project?(solids: readonly Solid[], direction: Vec3, xAxis: Vec3, deflection: number): Projection;
 
   bounds(solid: Solid): Bounds;
 
