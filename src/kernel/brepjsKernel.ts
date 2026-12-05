@@ -389,8 +389,9 @@ class BrepjsKernel implements GeometryKernel {
     return { min: [b.xMin, b.yMin, b.zMin], max: [b.xMax, b.yMax, b.zMax] };
   }
 
-  tessellate(solid: Solid, tolerance: number): Tessellation {
-    return tessellate(asShape(solid), tolerance);
+  tessellate(solid: Solid | Sheet, tolerance: number): Tessellation {
+    // A sheet is a shape as a solid is: its faces mesh the same way, and it has no volume to close.
+    return tessellate(solid as unknown as Shape, tolerance);
   }
 
   topology(solid: Solid): Topology {

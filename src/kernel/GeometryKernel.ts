@@ -257,12 +257,13 @@ export interface GeometryKernel {
   sheetBounds(sheet: Sheet): Bounds;
 
   /**
-   * Triangles and the exact B-Rep edges of a solid.
+   * Triangles and the exact B-Rep edges of a solid, or of a sheet — a section's faces, which a
+   * drawing hatches.
    *
    * @param tolerance chordal deviation in millimetres — derive it from the size of the model,
    *     never use an absolute value
    */
-  tessellate(solid: Solid, tolerance: number): Tessellation;
+  tessellate(solid: Solid | Sheet, tolerance: number): Tessellation;
 
   topology(solid: Solid): Topology;
 

@@ -9,30 +9,34 @@
 //
 // A drawing of a vessel, not general CAD (the user, 2026-12-05): no sketching, no editable views.
 // It is regenerated whole whenever the definition changes.
-import { solidToAssembly, toAssembly, toAssemblyVector, type AssemblyModel, type BuiltPart, type Opening } from '../assembly/buildAssembly.ts';
-import type { AssemblyDefinition, ComponentDefinition } from '../definition.ts';
+import { solidToAssembly, toAssembly, toAssemblyVector, type AssemblyModel, type BuiltPart } from '../assembly/buildAssembly.ts';
+import type { AssemblyDefinition } from '../definition.ts';
 import type { GeometryKernel, Point2, Projection, Solid, Vec3 } from '../kernel/GeometryKernel.ts';
+import {
+  azimuth,
+  cross,
+  dot,
+  DrawingError,
+  drawnParts,
+  fmt,
+  LEFT_MARGIN,
+  MARGIN,
+  NOTES,
+  openingsOf,
+  Page,
+  projectionOf,
+  RIGHT_COLUMN,
+  ROW,
+  SCALES,
+  SHEETS,
+  TITLE_BLOCK,
+  unit,
+  type DrawingOptions,
+  type Placed,
+} from './sheet.ts';
 
-export interface DrawingOptions {
-  /** The vessel's name, for the title block. */
-  readonly title?: string;
-  /** The kernel's revision, printed in the title block so a drawing names the geometry it shows. */
-  readonly revision?: string;
-  /** The date printed in the title block, ISO; today when absent. */
-  readonly date?: string;
-}
+export { DrawingError, type DrawingOptions } from './sheet.ts';
 
-export class DrawingError extends Error {}
-
-/** ISO 216 A sheets, landscape, in mm. */
-const SHEETS = [
-  { name: 'A3', width: 420, height: 297 },
-  { name: 'A2', width: 594, height: 420 },
-  { name: 'A1', width: 841, height: 594 },
-  { name: 'A0', width: 1189, height: 841 },
-] as const;
-/** ISO 5455 reduction scales, as the denominator of 1:n. */
-const SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200] as const;
 /** Smallest sheet first, at a scale no coarser than this; past it, the larger sheet wins. */
 const PREFERRED_SCALE = 25;
 /** A solid repeated more often than this is a bundle's tubes or a lattice: left out of the view. */
@@ -45,34 +49,8 @@ const MAX_REPEATS_DRAWN = 20;
  */
 const SWEPT = new Set(['half_pipe_jacket']);
 
-const LEFT_MARGIN = 20;
-const MARGIN = 10;
-const RIGHT_COLUMN = 190;
 /** Room round the elevation for its dimensions, on paper. */
 const DIMENSION_ROOM = 45;
-const ROW = 7;
-const TITLE_BLOCK = 56;
-const NOTES = 34;
-const TEXT = 3.5;
-
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a: Vec3): Vec3 => {
-  const n = Math.hypot(a[0], a[1], a[2]);
-  return [a[0] / n, a[1] / n, a[2] / n];
-};
-const fmt = (value: number) => String(Math.round(value));
-const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/** An opening and the part that makes it, in the assembly's frame. */
-interface Placed {
-  readonly part: BuiltPart;
-  readonly component: ComponentDefinition;
-  readonly host: BuiltPart;
-  readonly opening: Opening;
-  readonly origin: Vec3;
-  readonly axis: Vec3;
-}
 
 /**
  * The drawing. Throws {@link DrawingError} where there is nothing to draw — no part built, or a
@@ -86,7 +64,7 @@ export function generalArrangement(
 ): string {
   if (!kernel.project) throw new DrawingError('This kernel has no hidden-line removal: no view can be drawn');
   const byId = new Map(definition.components.map((c) => [c.id, c]));
-  const drawn = model.parts.filter((p) => p.status === 'drawn' && p.solids.length > 0);
+  const drawn = drawnParts(model);
   const run = drawn.filter((p) => p.hostId === null);
   if (run.length === 0) throw new DrawingError('No part of the vessel was built: nothing to draw');
   const notes: string[] = [];
@@ -168,44 +146,8 @@ export function generalArrangement(
   const datum = tangentLines.length > 0 ? tangentLines[0]! : along(lo);
   const datumName = tangentLines.length > 0 ? (horizontal ? 'left TL' : 'bottom TL') : horizontal ? 'left end' : 'bottom';
 
-  const placed: Placed[] = [];
-  for (const host of drawn) {
-    for (const opening of host.openings) {
-      const part = drawn.find((p) => p.componentId === opening.componentId);
-      const component = byId.get(opening.componentId);
-      if (!part || !component) continue;
-      placed.push({
-        part,
-        component,
-        host,
-        opening,
-        origin: toAssembly(opening.frame.origin, host.transform),
-        axis: unit(toAssemblyVector(opening.frame.axis, host.transform)),
-      });
-    }
-  }
-  placed.sort((a, b) => definition.components.indexOf(a.component) - definition.components.indexOf(b.component));
+  const { placed, markOf, serviceOf } = openingsOf(definition, drawn);
   const onAxis = (p: Placed) => Math.abs(dot(p.axis, axisDir)) > 0.7;
-  // A name that starts with a tag keeps it; any other opening is given the next free N-number, in
-  // definition order, and its whole name becomes its service.
-  const taken = new Set(placed.map((p) => tagOf(p.component.name)).filter((t): t is string => t !== null));
-  const marks = new Map<string, string>();
-  let next = 1;
-  for (const p of placed) {
-    let mark = tagOf(p.component.name);
-    if (mark === null) {
-      while (taken.has(`N${next}`)) next++;
-      mark = `N${next}`;
-      taken.add(mark);
-    }
-    marks.set(p.component.name, mark);
-  }
-  const markOf = (name: string) => marks.get(name) ?? name;
-  const serviceOf = (p: Placed) => {
-    const name = p.component.name;
-    const tag = tagOf(name);
-    return (tag === null ? name : name.slice(tag.length).trim()) || p.component.kind.replace(/_/g, ' ');
-  };
 
   // ---------------------------------------------------------------- sheet and scale
   const extentU = u1 - u0;
@@ -247,15 +189,8 @@ export function generalArrangement(
   const P = (p: Point2) => `${X(p[0]).toFixed(2)},${Y(p[1]).toFixed(2)}`;
   const path = (lines: readonly (readonly Point2[])[]) => lines.map((l) => 'M' + l.map(P).join('L')).join('');
 
-  const out: string[] = [];
-  const line = (x1: number, y1: number, x2: number, y2: number, cls: string) =>
-    out.push(`<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" class="${cls}"/>`);
-  const text = (x: number, y: number, value: string, opts: { size?: number; anchor?: 'start' | 'middle' | 'end'; rotate?: boolean; bold?: boolean } = {}) =>
-    out.push(
-      `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${opts.size ?? TEXT}" text-anchor="${opts.anchor ?? 'start'}"${opts.bold ? ' font-weight="bold"' : ''}${
-        opts.rotate ? ` transform="rotate(-90 ${x.toFixed(2)} ${y.toFixed(2)})"` : ''
-      }>${esc(value)}</text>`
-    );
+  const page = new Page();
+  const { out, line, text } = page;
 
   // ---------------------------------------------------------------- frame and views
   out.push(`<rect x="${frameX}" y="${frameY}" width="${frameW}" height="${frameH}" class="frame"/>`);
@@ -508,54 +443,9 @@ export function generalArrangement(
     ...notes,
     ...model.parts.filter((p) => p.status !== 'drawn').map((p) => `${p.name}: not drawn — ${p.message ?? p.status}`),
   ];
-  text(columnX + 5, notesY + 4, 'NOTES', { size: 3.2, bold: true });
-  generatedNotes.slice(0, 6).forEach((n, i) => text(columnX + 5, notesY + 9 + i * 4.2, `${i + 1}. ${n.length > 95 ? n.slice(0, 94) + '…' : n}`, { size: 2.3 }));
-
-  const tb = { x: columnX, y: titleY, w: RIGHT_COLUMN, h: TITLE_BLOCK };
-  out.push(`<rect x="${tb.x}" y="${tb.y}" width="${tb.w}" height="${tb.h}" class="frame"/>`);
-  line(tb.x, tb.y + 22, tb.x + tb.w, tb.y + 22, 'cellLine');
-  line(tb.x, tb.y + 34, tb.x + tb.w, tb.y + 34, 'cellLine');
-  line(tb.x, tb.y + 45, tb.x + tb.w, tb.y + 45, 'cellLine');
-  line(tb.x + tb.w / 2, tb.y + 22, tb.x + tb.w / 2, tb.y + tb.h, 'cellLine');
-  text(tb.x + 4, tb.y + 9, options.title ?? 'Vessel', { size: 5, bold: true });
-  text(tb.x + 4, tb.y + 17, 'GENERAL ARRANGEMENT', { size: 3.5 });
-  const cell = (x: number, y: number, label: string, value: string) => {
-    text(x + 2, y + 3.4, label, { size: 2 });
-    text(x + 2, y + 9, value, { size: 3.2 });
-  };
-  cell(tb.x, tb.y + 22, 'SCALE', `1:${scale}`);
-  cell(tb.x + tb.w / 2, tb.y + 22, 'SHEET', `${sheet.name}, landscape`);
-  cell(tb.x, tb.y + 34, 'UNITS', 'mm');
-  cell(tb.x + tb.w / 2, tb.y + 34, 'DATE', options.date ?? new Date().toISOString().slice(0, 10));
-  cell(tb.x, tb.y + 45, 'GEOMETRY REVISION', options.revision ?? '—');
-  cell(tb.x + tb.w / 2, tb.y + 45, 'DRAWN BY', 'TRESCA, generated');
-
-  const style = [
-    // A white halo, so a figure stays legible where it crosses the view's lines.
-    'text{font-family:Helvetica,Arial,sans-serif;fill:#000;stroke:#fff;stroke-width:0.9;paint-order:stroke;stroke-linejoin:round}',
-    '.frame{fill:none;stroke:#000;stroke-width:0.7}',
-    '.visible{fill:none;stroke:#000;stroke-width:0.5;stroke-linejoin:round}',
-    '.hidden{fill:none;stroke:#000;stroke-width:0.25;stroke-dasharray:3 1.5}',
-    '.centre{stroke:#000;stroke-width:0.18;stroke-dasharray:12 2 2 2}',
-    '.thin{fill:none;stroke:#000;stroke-width:0.18}',
-    '.dim{stroke:#000;stroke-width:0.18;marker-start:url(#tick);marker-end:url(#tick)}',
-    '.dim.both{marker-start:url(#arrow);marker-end:url(#arrow)}',
-    '.head{fill:#eee;stroke:#000;stroke-width:0.25}',
-    '.cell{fill:none;stroke:#000;stroke-width:0.25}',
-    '.cellLine{stroke:#000;stroke-width:0.25}',
-  ].join('');
-  const defs =
-    '<defs>' +
-    '<marker id="tick" viewBox="-2 -2 4 4" markerWidth="4" markerHeight="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M-1.4,1.4L1.4,-1.4" stroke="#000" stroke-width="0.35"/></marker>' +
-    '<marker id="arrow" viewBox="0 -1.5 4 3" refX="4" markerWidth="3" markerHeight="2.2" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,-1.1L4,0L0,1.1Z" fill="#000"/></marker>' +
-    '</defs>';
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">` +
-    `<title>${esc(options.title ?? 'Vessel')} — general arrangement</title>` +
-    `<style>${style}</style>${defs}<rect width="${W}" height="${H}" fill="#fff"/>` +
-    out.join('') +
-    '</svg>'
-  );
+  page.notes(columnX + 5, notesY, generatedNotes);
+  page.titleBlock(columnX, titleY, 'GENERAL ARRANGEMENT', `1:${scale}`, sheet, options);
+  return page.document(sheet, `${options.title ?? 'Vessel'} — general arrangement`);
 }
 
 /**
@@ -615,22 +505,4 @@ function fromMesh(
     }
   }
   return { visible, hidden };
-}
-
-/** An opening's mark: the first word of its name where that is a tag (N1, M2, LG3, A1), null otherwise. */
-function tagOf(name: string): string | null {
-  const first = name.trim().split(/\s+/)[0] ?? '';
-  return /^[A-Z]{1,4}\d+[A-Z]?$/i.test(first) ? first : null;
-}
-
-/** The angle of a direction round the vessel axis, whole degrees from +X towards +Y, in [0, 360). */
-function azimuth(v: Vec3): number {
-  const degrees = Math.round((Math.atan2(v[1], v[0]) * 180) / Math.PI);
-  return ((degrees % 360) + 360) % 360;
-}
-
-/** How far a nozzle stands out from the wall, as its definition states it; its bore when it does not. */
-function projectionOf(component: ComponentDefinition): number {
-  const d = component.dimensions;
-  return d.nozzle_outward_projection ?? (d.nozzle_inside_diameter ?? 50);
 }

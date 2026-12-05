@@ -12,9 +12,12 @@
 //                  chamber the opening `chamber` leads into: its manifest (format 'manifest', the
 //                  default) or its STEP ('step'); 422 with the input to change when it cannot be
 //                  derived
-//   POST /drawing  {definition, title?} → the general arrangement drawing (image/svg+xml): the
-//                  elevation by hidden-line removal, the orientation diagram, the dimensions, the
-//                  nozzle schedule and the title block, on an ISO A sheet
+//   POST /drawing  {definition, title?, sheet?} → a drawing (image/svg+xml) on an ISO A sheet.
+//                  sheet 'general_arrangement', the default: the elevation by hidden-line removal,
+//                  the orientation diagram, the dimensions, the nozzle schedule and the title
+//                  block. sheet 'nozzle_details': each nozzle cut through its own axis, hatched,
+//                  with its bore, outside diameter, projection, walls and pad. 422 'No drawing'
+//                  where there is nothing to draw or it does not fit an A0 sheet
 //
 // Errors are RFC 7807 problem documents, as the platform's own are.
 import { createHash } from 'node:crypto';
@@ -34,6 +37,7 @@ import { DECLARATIONS, DRAFT_ENTRIES, OUT_OF_SCOPE, TUBE_MODEL } from '../catalo
 import type { AssemblyDefinition } from '../definition.ts';
 import { applyConstructionDetails, withDetailNotes } from '../details/apply.ts';
 import { DrawingError, generalArrangement } from '../drawing/generalArrangement.ts';
+import { nozzleDetails } from '../drawing/nozzleDetails.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
 import { createBrepjsKernel } from '../kernel/brepjsKernel.ts';
 
@@ -140,15 +144,19 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   if (request.method === 'POST' && path === '/drawing') {
     const raw = await body(request);
     const { definition: declared } = parse(raw);
-    const { title } = JSON.parse(raw) as { title?: unknown };
+    const { title, sheet = 'general_arrangement' } = JSON.parse(raw) as { title?: unknown; sheet?: unknown };
     if (title !== undefined && typeof title !== 'string') throw new BadRequest('"title" is the vessel\'s name, a string');
+    if (sheet !== 'general_arrangement' && sheet !== 'nozzle_details') {
+      throw new BadRequest('"sheet" is "general_arrangement", the default, or "nozzle_details"');
+    }
     const startedAt = performance.now();
     const { definition, details } = applyConstructionDetails(declared);
     const model = withDetailNotes(builder.build(definition), details);
-    const svg = generalArrangement(definition, model, kernel, { ...(title ? { title } : {}), revision });
+    const draw = sheet === 'nozzle_details' ? nozzleDetails : generalArrangement;
+    const svg = draw(definition, model, kernel, { ...(title ? { title } : {}), revision });
     response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': Buffer.byteLength(svg) });
     response.end(svg);
-    console.log(`[geometry] ${path}, ${definition.components.length} components, ${(performance.now() - startedAt).toFixed(0)} ms`);
+    console.log(`[geometry] ${path} ${sheet}, ${definition.components.length} components, ${(performance.now() - startedAt).toFixed(0)} ms`);
     return;
   }
   problem(response, 404, 'Not found', `No route ${request.method} ${path}`);
