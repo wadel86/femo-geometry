@@ -18,7 +18,9 @@
 //                  block. sheet 'nozzle_details': each nozzle cut through its own axis, hatched,
 //                  with its bore, outside diameter, projection, walls and pad. sheet
 //                  'shell_development': each rolled course and cone flat on its mean diameter,
-//                  its holes unrolled to their true shape, with a marking-out table. 422 'No drawing'
+//                  its holes unrolled to their true shape, with a marking-out table. sheet
+//                  'head_details': each formed head's section and plan, as it is ordered, its
+//                  holes where they meet its mean surface, with a marking-out table. 422 'No drawing'
 //                  where there is nothing to draw or it does not fit an A0 sheet
 //
 // Errors are RFC 7807 problem documents, as the platform's own are.
@@ -39,6 +41,7 @@ import { DECLARATIONS, DRAFT_ENTRIES, OUT_OF_SCOPE, TUBE_MODEL } from '../catalo
 import type { AssemblyDefinition } from '../definition.ts';
 import { applyConstructionDetails, withDetailNotes } from '../details/apply.ts';
 import { DrawingError, generalArrangement } from '../drawing/generalArrangement.ts';
+import { headDetails } from '../drawing/headDetails.ts';
 import { nozzleDetails } from '../drawing/nozzleDetails.ts';
 import { shellDevelopment } from '../drawing/shellDevelopment.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
@@ -48,6 +51,14 @@ const PORT = Number(process.env.GEOMETRY_PORT ?? 8095);
 const HOST = process.env.GEOMETRY_HOST ?? '127.0.0.1';
 /** An assembly definition is a few kilobytes; anything past this is not one. */
 const MAX_BODY = 8 * 1024 * 1024;
+
+/** The sheets of a vessel's drawing set, by the name POST /drawing asks for them. */
+const SHEETS: Record<string, typeof generalArrangement> = {
+  general_arrangement: generalArrangement,
+  nozzle_details: nozzleDetails,
+  shell_development: shellDevelopment,
+  head_details: headDetails,
+};
 
 /**
  * Changes whenever the kernel would draw the same recipe differently: a hash of its own sources
@@ -149,13 +160,14 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     const { definition: declared } = parse(raw);
     const { title, sheet = 'general_arrangement' } = JSON.parse(raw) as { title?: unknown; sheet?: unknown };
     if (title !== undefined && typeof title !== 'string') throw new BadRequest('"title" is the vessel\'s name, a string');
-    if (sheet !== 'general_arrangement' && sheet !== 'nozzle_details' && sheet !== 'shell_development') {
-      throw new BadRequest('"sheet" is "general_arrangement", the default, "nozzle_details" or "shell_development"');
+    // Own keys only: "toString" is no sheet.
+    const draw = typeof sheet === 'string' && Object.hasOwn(SHEETS, sheet) ? SHEETS[sheet] : undefined;
+    if (draw === undefined) {
+      throw new BadRequest(`"sheet" is ${Object.keys(SHEETS).map((s) => `"${s}"`).join(', ')}; "general_arrangement" by default`);
     }
     const startedAt = performance.now();
     const { definition, details } = applyConstructionDetails(declared);
     const model = withDetailNotes(builder.build(definition), details);
-    const draw = sheet === 'nozzle_details' ? nozzleDetails : sheet === 'shell_development' ? shellDevelopment : generalArrangement;
     const svg = draw(definition, model, kernel, { ...(title ? { title } : {}), revision });
     response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': Buffer.byteLength(svg) });
     response.end(svg);

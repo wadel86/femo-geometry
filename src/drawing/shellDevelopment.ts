@@ -22,8 +22,8 @@ import type { AssemblyModel, BuiltPart } from '../assembly/buildAssembly.ts';
 import { toAssembly } from '../assembly/buildAssembly.ts';
 import type { AssemblyDefinition, ComponentDefinition } from '../definition.ts';
 import type { GeometryKernel, Point2, Vec3 } from '../kernel/GeometryKernel.ts';
+import { holeOnSurface } from './holes.ts';
 import {
-  cross,
   DrawingError,
   drawnParts,
   fmt,
@@ -37,7 +37,6 @@ import {
   SCALES,
   SHEETS,
   TITLE_BLOCK,
-  unit,
   type DrawingOptions,
   type Placed,
   type SheetSize,
@@ -52,8 +51,6 @@ const ROOM_TOP = 12;
 const ROOM_BOTTOM = 20;
 const ROOM_LEFT = 16;
 const ROOM_RIGHT = 8;
-/** Points round each hole's outline. */
-const OUTLINE_POINTS = 120;
 /** Below this, a meridian's points are taken to lie on one straight line, in mm. */
 const STRAIGHT = 0.05;
 
@@ -434,54 +431,15 @@ function flatten(course: Course): Flat {
 }
 
 /**
- * An opening's hole on its course's mean surface. Each generator of the hole's bore, at one angle
- * round its axis, is followed in from outside until it meets that surface. The bore may be a cone,
- * as a leaning boss's is. Returns null if some generator never meets the surface, which happens to
- * a hole that runs off the course's end.
+ * An opening's hole on its course's mean surface, unrolled. Returns null if the hole does not meet
+ * the surface all round, or runs off the course's end.
  */
 function holeOn(course: Course, placed: Placed, mark: string): Hole | null {
   const [r0, z0] = course.lower;
   const [r1, z1] = course.upper;
-  const rOf = (z: number) => r0 + ((r1 - r0) * (z - z0)) / (z1 - z0);
-  const a = placed.axis;
-  const o = placed.origin;
-  const { radius, taper, insideRadius, depth } = placed.opening;
-  const across1 = unit(Math.abs(a[2]) < 0.9 ? cross(a, [0, 0, 1]) : cross(a, [1, 0, 0]));
-  const across2 = cross(a, across1);
-  const thickness = course.thickness ?? 0;
-  // Radius at s along the axis (s < 0 inward). With taper, it grows as it goes in. With an inside
-  // radius but no taper, the bore changes between the two surfaces, and the mean is taken.
-  const bore = (s: number) =>
-    taper !== undefined ? radius - taper * s : insideRadius !== undefined ? (radius + insideRadius) / 2 : radius;
-  const meet = (point: (s: number) => Vec3): Vec3 | null => {
-    const f = (s: number) => {
-      const p = point(s);
-      return Math.hypot(p[0], p[1]) - rOf(p[2]);
-    };
-    const reach = depth + thickness + radius;
-    const n = 400;
-    let prev = reach;
-    let fPrev = f(prev);
-    for (let i = 1; i <= n; i++) {
-      const s = reach - (2 * reach * i) / n;
-      const fs = f(s);
-      if (fPrev > 0 && fs <= 0) {
-        let [hi, lo] = [prev, s];
-        for (let k = 0; k < 60; k++) {
-          const mid = (hi + lo) / 2;
-          if (f(mid) > 0) hi = mid;
-          else lo = mid;
-        }
-        return point((hi + lo) / 2);
-      }
-      prev = s;
-      fPrev = fs;
-    }
-    return null;
-  };
-  const centre = meet((s) => [o[0] + s * a[0], o[1] + s * a[1], o[2] + s * a[2]]);
-  if (!centre) return null;
-  const outline: [number, number][] = [];
+  const traced = holeOnSurface(placed, (z) => r0 + ((r1 - r0) * (z - z0)) / (z1 - z0), course.thickness ?? 0);
+  if (!traced || traced.outline.some((p) => p[2] < z0 - 1e-6 || p[2] > z1 + 1e-6)) return null;
+  const { centre } = traced;
   const reference = degrees(Math.atan2(centre[1], centre[0]));
   const fromSeam = (p: Vec3) => {
     // Round from the seam. A point is taken near its hole's centre, never a turn away, so an
@@ -490,21 +448,7 @@ function holeOn(course: Course, placed: Placed, mark: string): Hole | null {
     const centreFrom = wrap360(reference - course.seam);
     return centreFrom + wrap180(d - reference);
   };
-  for (let i = 0; i < OUTLINE_POINTS; i++) {
-    const phi = (2 * Math.PI * i) / OUTLINE_POINTS;
-    const p = meet((s) => {
-      const r = bore(s);
-      const c = Math.cos(phi) * r;
-      const k = Math.sin(phi) * r;
-      return [
-        o[0] + s * a[0] + c * across1[0] + k * across2[0],
-        o[1] + s * a[1] + c * across1[1] + k * across2[1],
-        o[2] + s * a[2] + c * across1[2] + k * across2[2],
-      ];
-    });
-    if (!p || p[2] < z0 - 1e-6 || p[2] > z1 + 1e-6) return null;
-    outline.push([fromSeam(p), p[2]]);
-  }
+  const outline = traced.outline.map((p) => [fromSeam(p), p[2]] as const);
   return { placed, mark, azimuth: fromSeam(centre), z: centre[2], outline };
 }
 
