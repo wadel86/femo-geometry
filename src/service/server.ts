@@ -16,7 +16,9 @@
 //                  sheet 'general_arrangement', the default: the elevation by hidden-line removal,
 //                  the orientation diagram, the dimensions, the nozzle schedule and the title
 //                  block. sheet 'nozzle_details': each nozzle cut through its own axis, hatched,
-//                  with its bore, outside diameter, projection, walls and pad. 422 'No drawing'
+//                  with its bore, outside diameter, projection, walls and pad. sheet
+//                  'shell_development': each rolled course and cone flat on its mean diameter,
+//                  its holes unrolled to their true shape, with a marking-out table. 422 'No drawing'
 //                  where there is nothing to draw or it does not fit an A0 sheet
 //
 // Errors are RFC 7807 problem documents, as the platform's own are.
@@ -38,6 +40,7 @@ import type { AssemblyDefinition } from '../definition.ts';
 import { applyConstructionDetails, withDetailNotes } from '../details/apply.ts';
 import { DrawingError, generalArrangement } from '../drawing/generalArrangement.ts';
 import { nozzleDetails } from '../drawing/nozzleDetails.ts';
+import { shellDevelopment } from '../drawing/shellDevelopment.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
 import { createBrepjsKernel } from '../kernel/brepjsKernel.ts';
 
@@ -146,13 +149,13 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     const { definition: declared } = parse(raw);
     const { title, sheet = 'general_arrangement' } = JSON.parse(raw) as { title?: unknown; sheet?: unknown };
     if (title !== undefined && typeof title !== 'string') throw new BadRequest('"title" is the vessel\'s name, a string');
-    if (sheet !== 'general_arrangement' && sheet !== 'nozzle_details') {
-      throw new BadRequest('"sheet" is "general_arrangement", the default, or "nozzle_details"');
+    if (sheet !== 'general_arrangement' && sheet !== 'nozzle_details' && sheet !== 'shell_development') {
+      throw new BadRequest('"sheet" is "general_arrangement", the default, "nozzle_details" or "shell_development"');
     }
     const startedAt = performance.now();
     const { definition, details } = applyConstructionDetails(declared);
     const model = withDetailNotes(builder.build(definition), details);
-    const draw = sheet === 'nozzle_details' ? nozzleDetails : generalArrangement;
+    const draw = sheet === 'nozzle_details' ? nozzleDetails : sheet === 'shell_development' ? shellDevelopment : generalArrangement;
     const svg = draw(definition, model, kernel, { ...(title ? { title } : {}), revision });
     response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': Buffer.byteLength(svg) });
     response.end(svg);
