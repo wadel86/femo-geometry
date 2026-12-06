@@ -41,6 +41,12 @@ test('a tubesheet drawn as its equivalent solid plate is refused under analysis 
   const plain = analyse(exchanger());
   assert.deepEqual([...new Set(plain.refusals.map((r) => r.componentId))].sort(), ['T1', 'T2']);
   assert.ok(plain.refusals.every((r) => r.reason === 'represented'));
+  // Each says what would lift it, so a screen can offer the choice rather than a dimension.
+  assert.ok(
+    plain.refusals.every(
+      (r) => r.acceptable?.idealisation === 'equivalent_solid_plate' && r.acceptable.basis === '§4.18.6.4.b; §5.8 → Annex 5.E'
+    )
+  );
 
   // Accepted on one plate only: the other is still refused — the choice is per part, never a default.
   const one = analyse(exchanger({ T1: ['equivalent_solid_plate'] }));

@@ -59,6 +59,12 @@ export interface Refusal {
   readonly value: string;
   /** The `CodeSymbol` that would answer it, when one would. */
   readonly symbol?: string;
+  /**
+   * The idealisation that would lift it if accepted for the part
+   * (`AssemblyDefinition.acceptedIdealisations`), with the clauses that allow it. Present only
+   * where the Code allows one: what a screen may offer an engineer instead of a dimension.
+   */
+  readonly acceptable?: { readonly idealisation: string; readonly basis: string };
   readonly message: string;
 }
 
@@ -200,10 +206,12 @@ export function refusalsOf(definition: AssemblyDefinition, model: AssemblyModel,
     const accepted = acceptedIdealisationsOf(definition, part);
     for (const n of part.notes) {
       if (n.idealisation && accepted.has(n.idealisation)) continue;
+      const basis = n.idealisation ? part.idealisations?.find((i) => i.kind === n.idealisation)?.basis : undefined;
       refusals.push({
         ...who(part.componentId),
         ...(n.scope ?? UNSTATED),
         ...(n.symbol ? { symbol: n.symbol } : {}),
+        ...(n.idealisation && basis ? { acceptable: { idealisation: n.idealisation, basis } } : {}),
         message: n.message,
       });
     }
