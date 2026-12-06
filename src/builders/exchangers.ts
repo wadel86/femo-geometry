@@ -172,6 +172,12 @@ export const tubesheet: RunBuilder = (component, context) => {
   const channel = optionalDimension(component, Sym.CHANNEL_INSIDE_DIAMETER) ?? shell;
   const landing = (inside: number, wallSymbol: string): number => {
     const wall = optionalDimension(component, wallSymbol);
+    // Unstated, the rim stands in: an assumption the analysis must not take silently, since the
+    // course welded on that face is then drawn against a wall nobody chose.
+    if (wall === undefined) {
+      const side = wallSymbol === Sym.SHELL_THICKNESS ? 'Shell' : 'Channel';
+      notes.push(assumedNote(`${side} wall at the plate not stated — its face drawn out to the rim`, wallSymbol, `${mm((outside - inside) / 2)}, out to the rim`));
+    }
     return wall !== undefined && inside + 2 * wall <= outside ? inside + 2 * wall : outside;
   };
   const face = (inside: number, wallSymbol: string, meridian: readonly [number, number]) => {

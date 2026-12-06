@@ -78,6 +78,20 @@ test('an accepted plate is exported without the tube stubs that stood in for its
   assert.equal((await solids('display')) - (await solids('analysis')), 2 * stubs);
 });
 
+test('an unstated shell or channel wall at the plate is an assumption the analysis asks for, accepted plate or not', () => {
+  const { channel_thickness: _channel, shell_thickness: _shell, ...bare } = SHEET;
+  const accepted = exchanger({ T1: ['equivalent_solid_plate'], T2: ['equivalent_solid_plate'] });
+  const definition: AssemblyDefinition = {
+    ...accepted,
+    components: accepted.components.map((c) => (c.id === 'T1' ? part('T1', 'fixed_tubesheet', bare, 2) : c)),
+  };
+  const { refusals } = analyse(definition);
+  const onT1 = refusals.filter((r) => r.componentId === 'T1');
+  // Asked as dimensions, not offered as a choice: the plate's acceptance does not cover them.
+  assert.deepEqual(onT1.filter((r) => r.reason === 'assumed').map((r) => r.symbol).sort(), ['channel_thickness', 'shell_thickness']);
+  assert.ok(onT1.every((r) => r.acceptable === undefined));
+});
+
 test('an idealisation with no basis in the Code stays refused whatever is declared', () => {
   const declared = exchanger({ T1: ['equivalent_solid_plate', 'plies_as_one_wall'], S: ['plies_as_one_wall'] });
   const { model, refusals } = analyse(declared);
