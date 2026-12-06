@@ -550,6 +550,11 @@ export interface Note {
   readonly analysisOnly?: boolean;
   /** What it refuses, in the terms a refusal must name. */
   readonly scope?: Scope;
+  /**
+   * The idealisation the note says the part was drawn as. Accepting that idealisation for the
+   * part lifts the note's refusal; nothing else does.
+   */
+  readonly idealisation?: string;
 }
 
 /**
@@ -671,6 +676,13 @@ export interface AssemblyDefinition {
    * anything is built; absent, nothing changes.
    */
   readonly details?: DetailLayers;
+  /**
+   * Idealisations an engineer accepted for analysis, keyed on the component's id: the part is
+   * meshed as its idealisation — a tubesheet as §4.18.6.4.b's equivalent solid plate — instead of
+   * being refused for not being drawn as built. A choice, never a default: absent, every
+   * idealisation is refused under analysis. Only one with a `basis` in the Code can be accepted.
+   */
+  readonly acceptedIdealisations?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** A construction detail's value: a length in millimetres, a ratio, or one of its named options. */

@@ -91,6 +91,7 @@ export {
   GEOMETRY_FORMAT_VERSION,
   RefusedError,
   namingTolerance,
+  acceptedIdealisationsOf,
   refusalsOf,
   resolveGeometry,
   stepOf,

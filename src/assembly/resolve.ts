@@ -88,7 +88,10 @@ export interface ResolvedPart {
    * and, as data in its own frame, what was left out: which idealisation to mesh is the
    * analysis plan's choice.
    */
-  readonly idealisations: readonly Idealisation[];
+  readonly idealisations: readonly (Idealisation & {
+    /** Accepted for analysis by the definition: the part is meshed as this idealisation. */
+    readonly accepted: boolean;
+  })[];
   readonly ports: readonly Port[];
   readonly faces: readonly FaceDescriptor[];
   readonly edges: readonly EdgeDescriptor[];
@@ -166,6 +169,15 @@ export function namingTolerance(model: AssemblyModel, kernel: GeometryKernel): n
   return Math.max(0.05, tessellationTolerance(assemblyBounds(model, kernel)) * 5);
 }
 
+/**
+ * The idealisations of a part an analysis may mesh it as: those the definition accepts for it
+ * AND that have a basis in the Code. Accepting one without a basis changes nothing.
+ */
+export function acceptedIdealisationsOf(definition: AssemblyDefinition, part: Pick<BuiltPart, 'componentId' | 'idealisations'>): Set<string> {
+  const declared = definition.acceptedIdealisations?.[part.componentId] ?? [];
+  return new Set((part.idealisations ?? []).filter((i) => i.basis && declared.includes(i.kind)).map((i) => i.kind));
+}
+
 /** What analysis mode refuses, without measuring a face: cheap enough to gate an export. */
 export function refusalsOf(definition: AssemblyDefinition, model: AssemblyModel, mode: GeometryMode): Refusal[] {
   if (mode !== 'analysis') return [];
@@ -185,7 +197,9 @@ export function refusalsOf(definition: AssemblyDefinition, model: AssemblyModel,
       });
       continue;
     }
+    const accepted = acceptedIdealisationsOf(definition, part);
     for (const n of part.notes) {
+      if (n.idealisation && accepted.has(n.idealisation)) continue;
       refusals.push({
         ...who(part.componentId),
         ...(n.scope ?? UNSTATED),
@@ -300,7 +314,7 @@ export function resolveGeometry(
         : {}),
       ...(part.placement ? { placement: part.placement } : {}),
       notes: mode === 'analysis' ? part.notes : part.notes.filter((n) => !n.analysisOnly),
-      idealisations: part.idealisations ?? [],
+      idealisations: (part.idealisations ?? []).map((i) => ({ ...i, accepted: acceptedIdealisationsOf(definition, part).has(i.kind) })),
       ports: ports.filter((p) => p.componentId === part.componentId),
       faces: described.faces,
       edges: described.edges,
@@ -356,7 +370,12 @@ export function stepOf(
     .filter((part) => part.status === 'drawn' && part.solids.length > 0)
     .map((part) => {
       const solids: Solid[] = [];
+      // Under analysis, what only stood in for an accepted idealisation is not meshed: the
+      // idealisation's data carries it.
+      const accepted = mode === 'analysis' ? acceptedIdealisationsOf(definition, part) : new Set<string>();
+      const standIns = new Set((part.idealisations ?? []).filter((i) => accepted.has(i.kind)).flatMap((i) => i.standIns ?? []));
       part.solids.forEach((solid, index) => {
+        if (standIns.has(index)) return;
         const offsets: readonly Vec3[] = [[0, 0, 0], ...(part.copies?.[index] ?? [])];
         for (const offset of offsets) {
           const moved = offset.some((x) => x !== 0) ? kernel.translate(solid, offset) : solid;

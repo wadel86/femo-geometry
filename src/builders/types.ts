@@ -241,11 +241,26 @@ export interface RunPart {
  * data, from which the real geometry can be drawn when a plan asks for it.
  */
 export interface Idealisation {
-  readonly kind: 'equivalent_solid_plate' | 'plies_as_one_wall';
+  readonly kind: IdealisationKind;
   readonly message: string;
   /** What the idealisation left out, in the part's own frame and millimetres. */
   readonly data: Readonly<Record<string, number | string>>;
+  /**
+   * The clause that lets an analysis use the idealisation instead of the part as built, where
+   * the Code has one. Only such an idealisation may be accepted (`AssemblyDefinition.
+   * acceptedIdealisations`); one without a basis — plies drawn as one wall, about n² too stiff —
+   * stays a refusal whatever is declared.
+   */
+  readonly basis?: string;
+  /**
+   * The part's solids, by index, that only stand in for what was idealised — a tubesheet's tube
+   * stubs. Drawn on screen; left out of an analysis that accepted the idealisation, whose model
+   * carries what they stood for as data instead.
+   */
+  readonly standIns?: readonly number[];
 }
+
+export type IdealisationKind = 'equivalent_solid_plate' | 'plies_as_one_wall';
 
 /**
  * How a part stands in a fluid domain — declared by the part, so the derivation needs to know

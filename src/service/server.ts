@@ -227,6 +227,9 @@ function parse(raw: string): { definition: AssemblyDefinition; mode: GeometryMod
       ...(Number.isFinite(definition.layoutRevision) ? { layoutRevision: definition.layoutRevision } : {}),
       ...(definition.joints && typeof definition.joints === 'object' ? { joints: definition.joints } : {}),
       ...(definition.details && typeof definition.details === 'object' ? { details: definition.details } : {}),
+      ...(definition.acceptedIdealisations && typeof definition.acceptedIdealisations === 'object'
+        ? { acceptedIdealisations: definition.acceptedIdealisations }
+        : {}),
     },
     mode,
   };

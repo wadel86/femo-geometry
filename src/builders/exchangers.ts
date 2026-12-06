@@ -89,17 +89,27 @@ export const tubesheet: RunBuilder = (component, context) => {
   const { kernel } = context;
   const hole = optionalDimension(component, Sym.TUBE_HOLE_DIAMETER) ?? tube;
   const pattern = tubePattern(pitch, limit, angle);
+  // Every note below says the plate is drawn as its idealisation: accepting the idealisation for
+  // the part lifts them all, and nothing else does.
+  const ofPlate = (n: Note): Note => ({ ...n, idealisation: 'equivalent_solid_plate' });
   const notes: Note[] = [
-    representedNote(
-      'Idealised as §4.18.6.4.b\'s equivalent solid plate: the tube holes are carried as data, not drilled',
-      'tube holes',
-      `${pattern.length} holes drilled`,
-      '§4.18.6.4.b\'s equivalent solid plate'
+    ofPlate(
+      representedNote(
+        'Idealised as §4.18.6.4.b\'s equivalent solid plate: the tube holes are carried as data, not drilled',
+        'tube holes',
+        `${pattern.length} holes drilled`,
+        '§4.18.6.4.b\'s equivalent solid plate'
+      )
     ),
   ];
+  const stated = optionalDimension(component, Sym.TUBE_LENGTH_OUTER);
   const idealisation: Idealisation = {
     kind: 'equivalent_solid_plate',
     message: 'The tube holes are not drilled; their pattern is carried here, to be drilled when an analysis asks for it',
+    // Part 5 sends a perforated plate to the same idealisation: §5.8 to Annex 5.E. Its effective
+    // E* and ν* depend on the materials and come from Tables 4.18.1/4.18.2, which the
+    // calculation engine holds: the drawing carries the geometry they are read from.
+    basis: '§4.18.6.4.b; §5.8 → Annex 5.E',
     data: {
       pattern: Math.abs(angle - 30) < 1 || Math.abs(angle - 60) < 1 ? 'triangular' : 'square',
       layoutAngle: angle,
@@ -110,6 +120,12 @@ export const tubesheet: RunBuilder = (component, context) => {
       // Through the plate, from its shell-side face at z = 0 to its channel side at z = h.
       drilledFrom: 'shell_side',
       depth: thickness,
+      // §4.18.6.4.a's basic ligament efficiency, (p − d_t)/p; μ* needs the tube materials.
+      ligamentEfficiency: (pitch - tube) / pitch,
+      // The bundle the stubs stand for, for a model that carries it as an elastic foundation.
+      tubeOutsideDiameter: tube,
+      tubeThickness: wall,
+      ...(stated !== undefined ? { tubeLength: stated } : {}),
     },
   };
 
@@ -117,18 +133,21 @@ export const tubesheet: RunBuilder = (component, context) => {
   if (centres.length > MOST_TUBES) {
     const kept = centres.filter((c) => Math.hypot(c[0], c[1]) > limit - 3 * pitch);
     notes.push(
-      representedNote(`${centres.length} tubes on the pattern; the outer ${kept.length} drawn`, 'tubes drawn', `all ${centres.length}`, `the outer ${kept.length}`)
+      ofPlate(
+        representedNote(`${centres.length} tubes on the pattern; the outer ${kept.length} drawn`, 'tubes drawn', `all ${centres.length}`, `the outer ${kept.length}`)
+      )
     );
     centres = kept;
   }
-  const stated = optionalDimension(component, Sym.TUBE_LENGTH_OUTER);
   const stub = Math.min(4 * pitch, stated ?? Infinity);
   notes.push(
-    representedNote(
-      `${centres.length} tubes on a ${angle}° pattern, drawn as ${mm(stub)} stubs from the shell-side face`,
-      'tube length',
-      stated === undefined ? 'the bundle, U-bends included' : `${mm(stated)} between the plates`,
-      `${mm(stub)} stubs`
+    ofPlate(
+      representedNote(
+        `${centres.length} tubes on a ${angle}° pattern, drawn as ${mm(stub)} stubs from the shell-side face`,
+        'tube length',
+        stated === undefined ? 'the bundle, U-bends included' : `${mm(stated)} between the plates`,
+        `${mm(stub)} stubs`
+      )
     )
   );
 
@@ -180,7 +199,7 @@ export const tubesheet: RunBuilder = (component, context) => {
       [r, thickness / 2],
       [0, thickness / 2],
     ],
-    idealisations: [idealisation],
+    idealisations: [centres.length > 0 ? { ...idealisation, standIns: [1] } : idealisation],
     // The stubs stand for the bundle's tubes, which a fluid domain sees through the bundle itself.
     fluid: { role: 'wall', exclude: centres.length > 0 ? [1] : [] },
     notes,
