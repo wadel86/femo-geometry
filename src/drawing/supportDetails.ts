@@ -17,7 +17,7 @@
 // A drawing of a vessel, not general CAD (the user, 2026-12-05): regenerated whole whenever the
 // definition changes.
 import { solidToAssembly, type AssemblyModel, type BuiltPart } from '../assembly/buildAssembly.ts';
-import { Kind, type AssemblyDefinition, type ComponentDefinition } from '../definition.ts';
+import { Kind, Sym, optionalDimension, type AssemblyDefinition, type ComponentDefinition } from '../definition.ts';
 import type { GeometryKernel, Point2, Solid, Vec3 } from '../kernel/GeometryKernel.ts';
 import {
   cross,
@@ -238,7 +238,10 @@ export function supportDetails(definition: AssemblyDefinition, model: AssemblyMo
     if (stated.length === 0) text(listX, Y(v1) + 6, 'nothing: drawn to its host', { size: 2.3 });
 
     const count = detail.marks.length;
-    const title = `DETAIL ${detail.marks.join(', ')} — ${kindName(detail.support.kind)}${count > 1 ? `, ${count} off` : ''}`;
+    // A leg_support is a whole set in one part: its legs are counted in the title, not as parts.
+    const legs = detail.support.kind === Kind.LEG_SUPPORT ? (optionalDimension(detail.component, Sym.LEG_COUNT) ?? 1) : 1;
+    const name = legs > 1 ? `${legs} LEGS` : kindName(detail.support.kind);
+    const title = `DETAIL ${detail.marks.join(', ')} — ${name}${count > 1 ? `, ${count} off` : ''}`;
     text(cx, y0 + cellH - ROOM_BOTTOM + 13, title, { anchor: 'middle', size: 3.4, bold: true });
     text(cx, y0 + cellH - ROOM_BOTTOM + 17.5, `${detail.across ? 'SECTION ACROSS THE VESSEL AXIS' : 'SECTION THROUGH THE VESSEL AXIS'}  1:${scale}`, { anchor: 'middle', size: 2.6 });
     notes.push(...detail.notes);
@@ -287,9 +290,14 @@ function sectionOf(kernel: GeometryKernel, group: { part: BuiltPart; component: 
   const radialOf = (q: Vec3): Vec3 => (Math.hypot(q[0], q[1]) > 1 ? unit([q[0], q[1], 0]) : [1, 0, 0]);
 
   // A saddle is seen across the axis, the vessel above it; anything else through the axis, upright.
+  // A set of legs centres on the axis, which names no direction: the plane then goes through the
+  // first of them, the one at the placement's azimuth.
   const across = support.kind === Kind.SADDLE_SUPPORT;
-  const n: Vec3 = across ? z : unit(cross(z, radialOf(o)));
-  const up: Vec3 = across ? ([-radialOf(o)[0], -radialOf(o)[1], 0] as Vec3) : z;
+  const first = own[0]!.bounds;
+  const firstCentre: Vec3 = [(first.min[0] + first.max[0]) / 2, (first.min[1] + first.max[1]) / 2, 0];
+  const radial = radialOf(Math.hypot(o[0], o[1]) > 1 ? o : firstCentre);
+  const n: Vec3 = across ? z : unit(cross(z, radial));
+  const up: Vec3 = across ? ([-radial[0], -radial[1], 0] as Vec3) : z;
   const right = unit(cross(n, up));
   const towards = cross(right, up);
   const paper = (q: Vec3): Point2 => [dot(q, right), dot(q, up)];
@@ -316,17 +324,26 @@ function sectionOf(kernel: GeometryKernel, group: { part: BuiltPart; component: 
     } catch {
       continue;
     }
-    try {
-      const sheet = kernel.section(piece, o, n);
-      const mesh = kernel.tessellate(sheet, tolerance);
-      const at = (i: number): Point2 => paper([mesh.positions[3 * i]!, mesh.positions[3 * i + 1]!, mesh.positions[3 * i + 2]!]);
-      const triangles = cut.get(part) ?? [];
-      for (let t = 0; t < mesh.indices.length; t += 3) triangles.push([at(mesh.indices[t]!), at(mesh.indices[t + 1]!), at(mesh.indices[t + 2]!)]);
-      if (triangles.length > 0) cut.set(part, triangles);
-      const l = mesh.lines;
-      for (let i = 0; i + 5 < l.length; i += 6) outline.push([paper([l[i]!, l[i + 1]!, l[i + 2]!]), paper([l[i + 3]!, l[i + 4]!, l[i + 5]!])]);
-    } catch {
-      notes.push(`${part.name}: its cut faces could not be found, so they are not hatched.`);
+    // A piece wholly to one side of the plane — another leg of a set — has no cut face to hatch.
+    const pb = kernel.bounds(piece);
+    const sides = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
+      const q: Vec3 = [(k & 1 ? pb.max : pb.min)[0]!, (k & 2 ? pb.max : pb.min)[1]!, (k & 4 ? pb.max : pb.min)[2]!];
+      return dot([q[0] - o[0], q[1] - o[1], q[2] - o[2]], n);
+    });
+    const straddles = Math.min(...sides) < 0 && Math.max(...sides) > 0;
+    if (straddles) {
+      try {
+        const sheet = kernel.section(piece, o, n);
+        const mesh = kernel.tessellate(sheet, tolerance);
+        const at = (i: number): Point2 => paper([mesh.positions[3 * i]!, mesh.positions[3 * i + 1]!, mesh.positions[3 * i + 2]!]);
+        const triangles = cut.get(part) ?? [];
+        for (let t = 0; t < mesh.indices.length; t += 3) triangles.push([at(mesh.indices[t]!), at(mesh.indices[t + 1]!), at(mesh.indices[t + 2]!)]);
+        if (triangles.length > 0) cut.set(part, triangles);
+        const l = mesh.lines;
+        for (let i = 0; i + 5 < l.length; i += 6) outline.push([paper([l[i]!, l[i + 1]!, l[i + 2]!]), paper([l[i + 3]!, l[i + 4]!, l[i + 5]!])]);
+      } catch {
+        notes.push(`${part.name}: its cut faces could not be found, so they are not hatched.`);
+      }
     }
     // Only the support is drawn beyond the plane: the vessel is shown by its cut alone.
     if (part !== support) continue;

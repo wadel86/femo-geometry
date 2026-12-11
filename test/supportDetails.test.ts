@@ -64,6 +64,10 @@ test('a skirt, a leg and a lug are cut through the vessel axis, upright', () => 
     assert.ok(words.some((t) => t.startsWith('SECTION THROUGH THE VESSEL AXIS')), `${id}: ${words.join(' | ')}`);
     assert.ok(words.some((t) => t.startsWith('DETAIL ')), id);
     assert.match(svg, /fill="url\(#s0-0\)"/, `${id}: the support's own cut is hatched`);
+    // A leg of a set the plane does not reach is drawn beyond it, not reported as a failed cut.
+    assert.ok(!words.some((t) => t.includes('could not be found')), `${id}: ${words.filter((t) => t.includes('could not')).join(' | ')}`);
+    // The set of legs under a head is one part, its legs counted in the title.
+    if (id === 'leg_support') assert.ok(words.some((t) => /^DETAIL .+ — 3 LEGS$/.test(t)), words.join(' | '));
     // Every line stays on the sheet: a chain line for an axis the view does not reach is not drawn.
     // (Drawn lines carry a class; a hatch pattern's tile line lives in its own space at x 0.)
     for (const m of svg.matchAll(/<line x1="([-\d.]+)" y1="[-\d.]+" x2="([-\d.]+)" y2="[-\d.]+" class=/g)) {
