@@ -159,6 +159,8 @@ export interface BuiltPart {
   readonly butt?: Seat;
   /** For a skirt: the plane it stands on, along its host's axis in the host's frame. */
   readonly standsAt?: number;
+  /** For a saddle: the direction out through its base and the base plane's distance, in its host's frame. */
+  readonly restsOn?: { readonly direction: Vec3; readonly distance: number };
   /** For a tube bundle: its pattern and where its tubes end, in its host's frame. */
   readonly bundle?: TubeBundle;
   /** For segmental baffles: where each stands and which way its window faces, in its host's frame. */
@@ -577,6 +579,7 @@ export class AssemblyBuilder {
         attachment: mounted.attachment,
         ...(mounted.butt ? { butt: mounted.butt } : {}),
         ...(mounted.standsAt !== undefined ? { standsAt: mounted.standsAt } : {}),
+        ...(mounted.restsOn ? { restsOn: mounted.restsOn } : {}),
         ...(mounted.bundle ? { bundle: mounted.bundle } : {}),
         ...(mounted.baffles ? { baffles: mounted.baffles } : {}),
         ...(mounted.fluid ? { fluid: mounted.fluid } : {}),

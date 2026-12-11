@@ -1,0 +1,91 @@
+{
+  "components": [
+    {
+      "id": "H1",
+      "name": "Left head",
+      "kind": "ellipsoidal_head",
+      "position": 0,
+      "hostId": null,
+      "dimensions": {
+        "inside_diameter": 1200,
+        "head_height": 300,
+        "thickness": 12,
+        "straight_flange_length": 40
+      }
+    },
+    {
+      "id": "S",
+      "name": "Shell",
+      "kind": "cylindrical_shell",
+      "position": 1,
+      "hostId": null,
+      "dimensions": {
+        "inside_diameter": 1200,
+        "thickness": 12,
+        "course_length": 4000
+      }
+    },
+    {
+      "id": "H2",
+      "name": "Right head",
+      "kind": "ellipsoidal_head",
+      "position": 2,
+      "hostId": null,
+      "dimensions": {
+        "inside_diameter": 1200,
+        "head_height": 300,
+        "thickness": 12,
+        "straight_flange_length": 40
+      }
+    },
+    {
+      "id": "SA",
+      "name": "Fixed saddle",
+      "kind": "saddle_support",
+      "position": 100,
+      "hostId": "S",
+      "dimensions": {
+        "saddle_angle": 120,
+        "saddle_width": 250,
+        "wear_plate_thickness": 12,
+        "saddle_height": 250,
+        "saddle_bearing_plate_thickness": 16,
+        "saddle_base_plate_thickness": 20,
+        "saddle_web_thickness": 16,
+        "saddle_rib_count": 4,
+        "saddle_rib_thickness": 12
+      }
+    },
+    {
+      "id": "SB",
+      "name": "Sliding saddle",
+      "kind": "saddle_support",
+      "position": 100,
+      "hostId": "S",
+      "dimensions": {
+        "saddle_angle": 120,
+        "saddle_width": 250,
+        "wear_plate_thickness": 12,
+        "saddle_height": 250,
+        "saddle_bearing_plate_thickness": 16,
+        "saddle_base_plate_thickness": 20,
+        "saddle_web_thickness": 16,
+        "saddle_rib_count": 4,
+        "saddle_rib_thickness": 12
+      }
+    }
+  ],
+  "placements": {
+    "SA": {
+      "anchor": "shell_side",
+      "axialOffset": 800,
+      "azimuth": 180
+    },
+    "SB": {
+      "anchor": "shell_side",
+      "axialOffset": 3200,
+      "azimuth": 180
+    }
+  },
+  "reversed": []
+}

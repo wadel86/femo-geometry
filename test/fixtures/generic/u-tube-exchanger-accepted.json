@@ -1,0 +1,177 @@
+{
+  "components": [
+    {
+      "id": "HF",
+      "name": "Front head",
+      "kind": "ellipsoidal_head",
+      "position": 0,
+      "hostId": null,
+      "dimensions": {
+        "inside_diameter": 600,
+        "head_height": 150,
+        "thickness": 10,
+        "straight_flange_length": 40
+      }
+    },
+    {
+      "id": "CF",
+      "name": "Front channel",
+      "kind": "cylindrical_shell",
+      "position": 1,
+      "hostId": null,
+      "dimensions": {
+        "inside_diameter": 600,
+        "thickness": 10,
+        "course_length": 400
+      }
+    },
+    {
+      "id": "T1",
+      "name": "Tubesheet",
+      "kind": "u_tube_tubesheet",
+      "position": 2,
+      "hostId": null,
+      "dimensions": {
+        "thickness": 50,
+        "flange_outside_diameter": 720,
+        "tube_pitch": 25,
+        "tube_outside_diameter": 19.05,
+        "tube_thickness": 1.65,
+        "tube_limit_radius": 270,
+        "tube_layout_angle": 30,
+        "shell_inside_diameter": 600,
+        "shell_thickness": 10,
+        "channel_inside_diameter": 600,
+        "channel_thickness": 10
+      }
+    },
+    {
+      "id": "S",
+      "name": "Shell",
+      "kind": "cylindrical_shell",
+      "position": 3,
+      "hostId": null,
+      "dimensions": {
+        "inside_diameter": 600,
+        "thickness": 10,
+        "course_length": 3000
+      }
+    },
+    {
+      "id": "HS",
+      "name": "Shell head",
+      "kind": "ellipsoidal_head",
+      "position": 4,
+      "hostId": null,
+      "dimensions": {
+        "inside_diameter": 600,
+        "head_height": 150,
+        "thickness": 10,
+        "straight_flange_length": 40
+      }
+    },
+    {
+      "id": "B",
+      "name": "U-tube bundle",
+      "kind": "tube_bundle",
+      "position": 100,
+      "hostId": "S",
+      "dimensions": {
+        "tube_pitch": 25,
+        "tube_outside_diameter": 19.05,
+        "tube_thickness": 1.65,
+        "tube_limit_radius": 270,
+        "tube_layout_angle": 30,
+        "pass_lane_width": 16,
+        "pass_lane_azimuth": 90,
+        "pass_lane_count": 1,
+        "fillet_weld_leg": 2,
+        "tube_length_outer": 2800
+      }
+    },
+    {
+      "id": "F",
+      "name": "Segmental baffles",
+      "kind": "segmental_baffles",
+      "position": 100,
+      "hostId": "S",
+      "dimensions": {
+        "baffle_cut_length": 150,
+        "baffle_thickness": 6,
+        "baffle_spacing": 300,
+        "baffle_inlet_spacing": 400,
+        "baffle_outlet_spacing": 400,
+        "shell_baffle_clearance": 3.2,
+        "tube_baffle_clearance": 0.8,
+        "baffle_count": 8
+      }
+    },
+    {
+      "id": "P",
+      "name": "Pass partition",
+      "kind": "pass_partition_plate",
+      "position": 100,
+      "hostId": "CF",
+      "dimensions": {
+        "pass_partition_thickness": 10
+      }
+    },
+    {
+      "id": "N1",
+      "name": "Shell inlet",
+      "kind": "radial_nozzle",
+      "position": 100,
+      "hostId": "S",
+      "dimensions": {
+        "nozzle_inside_diameter": 154,
+        "nozzle_thickness": 7,
+        "nozzle_outward_projection": 200
+      }
+    },
+    {
+      "id": "N2",
+      "name": "Shell outlet",
+      "kind": "radial_nozzle",
+      "position": 100,
+      "hostId": "S",
+      "dimensions": {
+        "nozzle_inside_diameter": 154,
+        "nozzle_thickness": 7,
+        "nozzle_outward_projection": 200
+      }
+    }
+  ],
+  "placements": {
+    "B": {
+      "anchor": "shell_side",
+      "axialOffset": 1500,
+      "azimuth": 0
+    },
+    "F": {
+      "anchor": "shell_side",
+      "axialOffset": 1500,
+      "azimuth": 0
+    },
+    "P": {
+      "anchor": "shell_side",
+      "axialOffset": 200,
+      "azimuth": 90
+    },
+    "N1": {
+      "anchor": "shell_side",
+      "axialOffset": 250,
+      "azimuth": 0
+    },
+    "N2": {
+      "anchor": "shell_side",
+      "axialOffset": 2750,
+      "azimuth": 180
+    }
+  },
+  "reversed": [],
+  "acceptedIdealisations": {
+    "T1": [
+      "equivalent_solid_plate"
+    ]
+  }
+}

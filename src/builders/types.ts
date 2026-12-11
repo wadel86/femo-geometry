@@ -370,6 +370,12 @@ export interface MountedPart {
    * axis in the host's frame. The face there is named 'Skirt base', for a fixed support.
    */
   readonly standsAt?: number;
+  /**
+   * For a support resting on the ground ACROSS its host's axis — a saddle: the unit direction
+   * from the axis out through its base, and the base plane's distance along it, in the host's
+   * frame. The face there is named 'Saddle base', where a horizontal vessel is held.
+   */
+  readonly restsOn?: { readonly direction: Vec3; readonly distance: number };
   /** For a tube bundle: the pattern its tubes repeat, and where they end. */
   readonly bundle?: TubeBundle;
   /** For segmental baffles: where they stand and how they are cut. */

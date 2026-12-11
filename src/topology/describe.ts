@@ -305,6 +305,13 @@ export function describePart(
     if (face.surface === 'plane' && part.standsAt !== undefined && Math.abs(face.center[2] - part.standsAt) < epsilon) {
       // The plane a skirt stands on: what a fixed support is applied to.
       role = 'Skirt base';
+    } else if (
+      face.surface === 'plane' &&
+      part.restsOn !== undefined &&
+      Math.abs(dot(face.center, part.restsOn.direction) - part.restsOn.distance) < epsilon
+    ) {
+      // The plane a saddle rests on, across the vessel's axis: where a horizontal vessel is held.
+      role = 'Saddle base';
     } else if (face.surface === 'cylinder' && smallest !== undefined) {
       dimension = { label: 'Diameter', value: 2 * smallest };
       const opening = part.openings.find(
