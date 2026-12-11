@@ -22,7 +22,7 @@ import {
   fmt,
   LEFT_MARGIN,
   MARGIN,
-  NOTES,
+  notesHeight,
   openingsOf,
   Page,
   RIGHT_COLUMN,
@@ -230,7 +230,6 @@ export function nozzleDetails(
 
   // ---------------------------------------------------------------- notes and title block
   const titleY = frameY + frameH - TITLE_BLOCK;
-  const notesY = titleY - NOTES;
   const skipped = placed.length - withNeck.length;
   const generatedNotes = [
     'Dimensions in mm. Each detail is cut in the plane of its axis and the vessel axis; the near half is removed.',
@@ -239,7 +238,7 @@ export function nozzleDetails(
     ...(skipped > 0 ? [`${skipped} opening${skipped === 1 ? '' : 's'} without a neck (supports, attachments) not detailed.`] : []),
     ...notes,
   ];
-  page.notes(columnX + 5, notesY, generatedNotes);
+  page.notes(columnX + 5, titleY - notesHeight(generatedNotes), generatedNotes);
   page.titleBlock(columnX, titleY, 'NOZZLE DETAILS', `1:${scale}`, sheet, options);
   return page.document(sheet, `${options.title ?? 'Vessel'} — nozzle details`, '', patterns.join(''));
 }

@@ -29,7 +29,7 @@ import {
   fmt,
   LEFT_MARGIN,
   MARGIN,
-  NOTES,
+  notesHeight,
   openingsOf,
   Page,
   RIGHT_COLUMN,
@@ -267,7 +267,16 @@ export function shellDevelopment(
   const tableX = columnX + 5;
   const tableY = frameY + 8;
   const titleY = frameY + frameH - TITLE_BLOCK;
-  const notesY = titleY - NOTES;
+  // The notes are measured first: the box takes its height from them and the table stops above it.
+  const generated = [
+    'Dimensions in mm. Developed on the mean diameter, seen from outside; ROUND from the seam edge, UP from the lower edge — on a cone, along the arc and up the slant.',
+    'Holes are drawn to their true shape on the mean surface; TRUE SHAPE is its extent flat, CUT Ø the hole bored square to its axis.',
+    "Longitudinal seams are kept clear of openings and away from the seam of the course below.",
+    'Generated from the vessel definition: not for construction until checked and approved.',
+    ...courses.flatMap((c) => c.notes),
+    ...skipped,
+  ];
+  const notesY = titleY - notesHeight(generated);
   const fit = Math.max(0, Math.floor((notesY - tableY - 12) / ROW));
   if (rows.length > 0) {
     text(tableX, tableY - 1.5, 'MARKING OUT', { size: 3.2, bold: true });
@@ -293,14 +302,6 @@ export function shellDevelopment(
   }
 
   // ---------------------------------------------------------------- notes and title block
-  const generated = [
-    'Dimensions in mm. Developed on the mean diameter, seen from outside; ROUND from the seam edge, UP from the lower edge — on a cone, along the arc and up the slant.',
-    'Holes are drawn to their true shape on the mean surface; TRUE SHAPE is its extent flat, CUT Ø the hole bored square to its axis.',
-    "Longitudinal seams are kept clear of openings and away from the seam of the course below.",
-    'Generated from the vessel definition: not for construction until checked and approved.',
-    ...courses.flatMap((c) => c.notes),
-    ...skipped,
-  ];
   page.notes(columnX + 5, notesY, generated);
   page.titleBlock(columnX, titleY, 'SHELL DEVELOPMENT', `1:${scale}`, sheet, options);
   return page.document(sheet, `${options.title ?? 'Vessel'} — shell development`);

@@ -28,7 +28,7 @@ import {
   fmt,
   LEFT_MARGIN,
   MARGIN,
-  NOTES,
+  notesHeight,
   Page,
   RIGHT_COLUMN,
   ROW,
@@ -299,7 +299,6 @@ export function tubesheetLayout(
 
   // ---------------------------------------------------------------- notes and title block
   const titleY = frameY + frameH - TITLE_BLOCK;
-  const notesY = titleY - NOTES;
   const generated = [
     `Dimensions in mm. Face views ${view.looking}; 0° along +X, as on the general arrangement. OTL: the outer tube limit, the outermost tube's outside.`,
     'Holes drilled through the plate square to its face. Plates called up together are drilled as a pair, so their holes line up.',
@@ -309,7 +308,7 @@ export function tubesheetLayout(
     ...layouts.flatMap((l) => l.notes),
     'Generated from the vessel definition: not for construction until checked and approved.',
   ];
-  page.notes(columnX + 5, notesY, generated);
+  page.notes(columnX + 5, titleY - notesHeight(generated), generated);
   page.titleBlock(columnX, titleY, 'TUBESHEET LAYOUT', `1:${scale}`, sheet, options);
   const style = '.hole{fill:none;stroke:#000;stroke-width:0.18}.otl{fill:none;stroke:#000;stroke-width:0.18;stroke-dasharray:6 1.5 1 1.5}';
   return page.document(sheet, `${options.title ?? 'Vessel'} — tubesheet layout`, style, patterns.join(''));

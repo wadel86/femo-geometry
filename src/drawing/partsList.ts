@@ -15,7 +15,6 @@ import {
   DrawingError,
   LEFT_MARGIN,
   MARGIN,
-  NOTES,
   Page,
   RIGHT_COLUMN,
   ROW,
@@ -23,6 +22,7 @@ import {
   TITLE_BLOCK,
   drawnParts,
   fmt,
+  notesHeight,
   tagOf,
   type DrawingOptions,
   type SheetSize,
@@ -152,8 +152,24 @@ const TABLE_WIDTH = COLUMNS.reduce((s, c) => s + c.width, 0);
 /** The parts list on an ISO A sheet: the smallest that takes every row. */
 export function partsList(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel, options: DrawingOptions = {}): string {
   const list = partsListOf(definition, model, kernel, options);
+  const fromPart = list.rows.filter((r) => r.density?.source === 'part').length;
+  const fromGrade = list.rows.filter((r) => r.density?.source === 'grade').length;
+  const missing = list.rows.filter((r) => r.mass === null);
+  const notes = [
+    'Masses are the exact volume of each modelled part times its density; weld metal, gaskets, bolting and anything not modelled are not included.',
+    `Density ${[
+      ...(fromGrade > 0 ? [`from the material grade on ${fromGrade} part${fromGrade === 1 ? '' : 's'}`] : []),
+      ...(fromPart > 0 ? [`stated on the part itself on ${fromPart}`] : []),
+    ].join(', ') || 'stated on no part'}.`,
+    ...(missing.length > 0
+      ? [`${missing.map((r) => r.mark).join(', ')}: no density, so no mass; the empty mass is a lower bound.`]
+      : []),
+    'STOCK: PL t × developed length × width for a rolled course, on its mean diameter; pipe OD × wall for a nozzle; otherwise the finished part\'s envelope, not a cut size.',
+    'Generated from the vessel definition: not for construction until checked and approved.',
+  ];
+  const notesH = notesHeight(notes);
   const frame = (sheet: SheetSize) => ({ x: LEFT_MARGIN, y: MARGIN, w: sheet.width - LEFT_MARGIN - MARGIN, h: sheet.height - 2 * MARGIN });
-  const capacity = (sheet: SheetSize) => Math.floor((frame(sheet).h - TITLE_BLOCK - NOTES - 20) / ROW) - 2;
+  const capacity = (sheet: SheetSize) => Math.floor((frame(sheet).h - TITLE_BLOCK - notesH - 20) / ROW) - 2;
   const sheet = SHEETS.find((s) => capacity(s) >= list.rows.length) ?? SHEETS[SHEETS.length - 1]!;
   const fit = Math.min(list.rows.length, capacity(sheet));
 
@@ -195,24 +211,10 @@ export function partsList(definition: AssemblyDefinition, model: AssemblyModel, 
   // ---------------------------------------------------------------- notes and title block
   const columnX = f.x + f.w - RIGHT_COLUMN;
   const titleY = f.y + f.h - TITLE_BLOCK;
-  const notesY = titleY - NOTES;
+  const notesY = titleY - notesH;
   line(columnX, notesY, f.x + f.w, notesY, 'cellLine');
   line(columnX, notesY, columnX, f.y + f.h, 'cellLine');
-  const fromPart = list.rows.filter((r) => r.density?.source === 'part').length;
-  const fromGrade = list.rows.filter((r) => r.density?.source === 'grade').length;
-  const missing = list.rows.filter((r) => r.mass === null);
-  page.notes(columnX + 5, notesY, [
-    'Masses are the exact volume of each modelled part times its density; weld metal, gaskets, bolting and anything not modelled are not included.',
-    `Density ${[
-      ...(fromGrade > 0 ? [`from the material grade on ${fromGrade} part${fromGrade === 1 ? '' : 's'}`] : []),
-      ...(fromPart > 0 ? [`stated on the part itself on ${fromPart}`] : []),
-    ].join(', ') || 'stated on no part'}.`,
-    ...(missing.length > 0
-      ? [`${missing.map((r) => r.mark).join(', ')}: no density, so no mass; the empty mass is a lower bound.`]
-      : []),
-    'STOCK: PL t × developed length × width for a rolled course, on its mean diameter; pipe OD × wall for a nozzle; otherwise the finished part\'s envelope, not a cut size.',
-    'Generated from the vessel definition: not for construction until checked and approved.',
-  ]);
+  page.notes(columnX + 5, notesY, notes);
   page.titleBlock(columnX, titleY, 'PARTS LIST', 'NTS', sheet, options);
   return page.document(sheet, `${options.title ?? 'Vessel'} — parts list`);
 }

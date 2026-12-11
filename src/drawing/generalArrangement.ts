@@ -21,7 +21,7 @@ import {
   fmt,
   LEFT_MARGIN,
   MARGIN,
-  NOTES,
+  notesHeight,
   openingsOf,
   Page,
   projectionOf,
@@ -153,13 +153,22 @@ export function generalArrangement(
   const extentU = u1 - u0;
   const extentV = v1 - v0;
   const scheduleRows = placed.length + 1;
+  const generatedNotes = [
+    'Dimensions in mm. Elevations measured from the datum ' + datumName + '.',
+    // From +X towards +Y is anticlockwise seen from above and clockwise seen from the datum end.
+    `Orientation: 0° along +X, angles ${horizontal ? 'clockwise looking from the datum end' : 'anticlockwise looking down'}.`,
+    'Generated from the vessel definition: not for construction until checked and approved.',
+    ...notes,
+    ...model.parts.filter((p) => p.status !== 'drawn').map((p) => `${p.name}: not drawn — ${p.message ?? p.status}`),
+  ];
+  const notesH = notesHeight(generatedNotes);
   const choose = () => {
     for (const sheet of SHEETS) {
       const innerWidth = sheet.width - LEFT_MARGIN - MARGIN;
       const innerHeight = sheet.height - 2 * MARGIN;
       const areaWidth = innerWidth - RIGHT_COLUMN - 2 * DIMENSION_ROOM;
       const areaHeight = innerHeight - 2 * DIMENSION_ROOM;
-      const column = innerHeight - TITLE_BLOCK - NOTES - scheduleRows * ROW - 16;
+      const column = innerHeight - TITLE_BLOCK - notesH - scheduleRows * ROW - 16;
       if (column < 90) continue;
       const scale = SCALES.find((n) => extentU / n <= areaWidth && extentV / n <= areaHeight);
       if (scale !== undefined && (scale <= PREFERRED_SCALE || sheet.name === 'A0')) return { sheet, scale, column: Math.min(column, RIGHT_COLUMN - 10) };
@@ -434,15 +443,7 @@ export function generalArrangement(
 
   // ---------------------------------------------------------------- notes and title block
   const titleY = frameY + frameH - TITLE_BLOCK;
-  const notesY = titleY - NOTES;
-  const generatedNotes = [
-    'Dimensions in mm. Elevations measured from the datum ' + datumName + '.',
-    // From +X towards +Y is anticlockwise seen from above and clockwise seen from the datum end.
-    `Orientation: 0° along +X, angles ${horizontal ? 'clockwise looking from the datum end' : 'anticlockwise looking down'}.`,
-    'Generated from the vessel definition: not for construction until checked and approved.',
-    ...notes,
-    ...model.parts.filter((p) => p.status !== 'drawn').map((p) => `${p.name}: not drawn — ${p.message ?? p.status}`),
-  ];
+  const notesY = titleY - notesH;
   page.notes(columnX + 5, notesY, generatedNotes);
   page.titleBlock(columnX, titleY, 'GENERAL ARRANGEMENT', `1:${scale}`, sheet, options);
   return page.document(sheet, `${options.title ?? 'Vessel'} — general arrangement`);

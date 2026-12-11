@@ -75,6 +75,20 @@ test('a part with no density has no mass, and the empty mass is printed as a low
   assert.match(svg, /SA-516-70/);
 });
 
+test('the notes box grows with its notes, so the last note never runs into the title block', () => {
+  // No density anywhere: five notes, most of them two lines — more than a fixed box holds.
+  const definition = vessel();
+  const svg = partsList(definition, build(definition), kernel, { title: 'Generic drum' });
+  const titleTop = Number(/<rect x="[\d.]+" y="([\d.]+)" width="190" height="56" class="frame"\/>/.exec(svg)![1]);
+  const texts = [...svg.matchAll(/<text x="[\d.]+" y="([\d.]+)"[^>]*>([^<]*)<\/text>/g)].map((m) => ({ y: Number(m[1]), text: m[2]! }));
+  const heading = texts.find((t) => t.text === 'NOTES')!;
+  const notes = texts.filter((t) => t.y > heading.y && t.y < titleTop + 56 && /^(\d\. |   )/.test(t.text));
+  assert.match(notes.at(-1)!.text, /not for construction/);
+  for (const note of notes) assert.ok(note.y < titleTop - 1, `"${note.text}" at y ${note.y} is inside the title block at ${titleTop}`);
+  // And the box's own top rule is drawn above the heading.
+  assert.ok(svg.includes(`y1="${(heading.y - 4).toFixed(2)}"`), 'the notes box is ruled at its own top');
+});
+
 test('a vessel with nothing built has no parts list', () => {
   const definition: AssemblyDefinition = { components: [], placements: {}, reversed: [] };
   assert.throws(() => partsList(definition, build(definition), kernel), DrawingError);
