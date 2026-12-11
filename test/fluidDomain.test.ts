@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { AssemblyBuilder } from '../src/assembly/buildAssembly.ts';
 import type { AssemblyDefinition, ComponentDefinition } from '../src/definition.ts';
-import { FluidDomainError, fluidDomain, fluidManifest, fluidStep, type FluidDomain } from '../src/fluid/fluidDomain.ts';
+import { FluidDomainError, fluidDomain, fluidManifest, fluidStep, internalVolume, type FluidDomain } from '../src/fluid/fluidDomain.ts';
 import { kernel, part } from './fixtures.ts';
 
 const close = (actual: number, expected: number, relative = 1e-6) =>
@@ -204,4 +204,19 @@ test('a plain vessel is one zone of free fluid, and a part that is not an openin
   const body = Math.PI * 500 ** 2 * (2000 + 2 * 40) + 2 * ((2 / 3) * Math.PI * 500 ** 2 * 250);
   assert.ok(domain.volume > body && domain.volume < body * 1.01, `${domain.volume} against ${body}`);
   assert.throws(() => domainOf(definition, 'S'), (error: unknown) => error instanceof FluidDomainError && /not an opening/.test(error.message));
+});
+
+test('the internal volume adds every closed space with no opening to name, and refuses a bundle drawn as an envelope', () => {
+  const generic = (name: string): AssemblyDefinition => JSON.parse(readFileSync(new URL(`./fixtures/generic/${name}.json`, import.meta.url), 'utf8'));
+  // A drum with no nozzle at all, which no chamber can be asked for by: the course and two 2:1 heads with their flanges.
+  const drum = generic('drum-on-saddles');
+  const inside = internalVolume(drum, new AssemblyBuilder(kernel).build(drum), kernel);
+  close(inside.volume!, Math.PI * 600 ** 2 * (4000 + 2 * 40) + 2 * ((2 / 3) * Math.PI * 600 ** 2 * 300), 1e-5);
+  assert.equal(inside.chambers, 1);
+  assert.equal(inside.reason, null);
+  // The exchanger's bundle stands in for its tubes: the water among and inside them is not modelled.
+  const exchanger = generic('fixed-exchanger-on-saddles');
+  const refused = internalVolume(exchanger, new AssemblyBuilder(kernel).build(exchanger), kernel);
+  assert.equal(refused.volume, null);
+  assert.match(refused.reason!, /^B is drawn as an envelope/);
 });

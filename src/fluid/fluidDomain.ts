@@ -112,6 +112,89 @@ interface Opening {
 
 const add = (a: Vec3, b: Vec3, s = 1): Vec3 => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
 
+/**
+ * Every drawn part that bounds the fluid, in the assembly's frame, and every nozzle capped at its
+ * outer end or `extension` beyond it: what the closed spaces are cut from.
+ */
+function wallsAndOpenings(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel, extension: number) {
+  const world = (part: BuiltPart, solid: Solid) => solidToAssembly(kernel, solid, part.transform);
+  const wallsOf = new Map<string, Solid[]>();
+  for (const part of model.parts) {
+    if (part.status !== 'drawn') continue;
+    const role: FluidIdealisation = part.fluid ?? { role: 'wall' };
+    if (role.role !== 'wall') continue;
+    const skip = new Set(role.exclude ?? []);
+    const solids: Solid[] = [];
+    part.solids.forEach((solid, index) => {
+      if (skip.has(index)) return;
+      for (const offset of [[0, 0, 0] as Vec3, ...(part.copies?.[index] ?? [])]) {
+        solids.push(world(part, offset.some((x) => x !== 0) ? kernel.translate(solid, offset) : solid));
+      }
+    });
+    if (solids.length > 0) wallsOf.set(part.componentId, solids);
+  }
+
+  const { ports } = derivePorts(definition, model);
+  const openings: Opening[] = ports
+    .filter((p) => p.key === 'neck:outer-end' && p.insideRadius !== undefined && p.outsideRadius !== undefined)
+    .map((p) => ({
+      id: p.componentId,
+      centre: add(p.location, p.axis, extension),
+      axis: p.axis,
+      insideRadius: p.insideRadius!,
+      outsideRadius: p.outsideRadius!,
+    }));
+  const caps: Solid[] = [];
+  const extensions = new Map<string, Solid[]>();
+  for (const o of openings) {
+    const frame = { origin: add(o.centre, o.axis, -extension), axis: o.axis };
+    if (extension > 0) {
+      const pipe = kernel.tube(frame, o.insideRadius, o.outsideRadius, 0, extension);
+      caps.push(pipe);
+      extensions.set(`${o.id}:extension`, [pipe]);
+    }
+    caps.push(kernel.tube(frame, 0, o.outsideRadius, extension, extension + CAP));
+  }
+  return { wallsOf, openings, caps, extensions };
+}
+
+/** A box round the walls, less the walls: every piece that does not reach the box is a closed space. */
+function closedSpaces(kernel: GeometryKernel, walls: readonly Solid[]): { pieces: Solid[]; boxBounds: Bounds } {
+  const around = union(walls.map((s) => kernel.bounds(s)));
+  const pad = 0.05 * Math.max(...[0, 1, 2].map((i) => around.max[i]! - around.min[i]!)) + 10;
+  const box = boxSolid(kernel, { min: add(around.min, [-pad, -pad, -pad]), max: add(around.max, [pad, pad, pad]) });
+  const boxBounds = kernel.bounds(box);
+  return { pieces: kernel.solidsOf(kernel.cut(box, [...walls])).filter((piece) => !touches(kernel.bounds(piece), boxBounds)), boxBounds };
+}
+
+export interface InternalVolume {
+  /** mm³: every closed space of the vessel, each nozzle capped at its outer end; null when one cannot be known. */
+  readonly volume: number | null;
+  /** How many closed spaces — chambers — it adds up. */
+  readonly chambers: number;
+  /** Why the volume is null, naming the part. */
+  readonly reason: string | null;
+}
+
+/**
+ * The vessel's whole internal volume, every chamber at once, with no opening to name: the figure a
+ * hydrostatic test's water, and the mass the vessel then weighs, are read from. Exact where every
+ * part bounding the fluid is drawn as itself. A part that stands in for its geometry as a POROUS
+ * envelope (a tube bundle) makes it unknowable — the water among and inside its tubes is not
+ * modelled — and so does a part that is not drawn; both give a null volume and say why, rather
+ * than a figure that is wrong in a direction nobody can tell.
+ */
+export function internalVolume(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel): InternalVolume {
+  const undrawn = model.parts.find((p) => p.status !== 'drawn');
+  if (undrawn) return { volume: null, chambers: 0, reason: `${undrawn.componentId} is not drawn` };
+  const porous = model.parts.find((p) => p.fluid?.role === 'porous');
+  if (porous) return { volume: null, chambers: 0, reason: `${porous.componentId} is drawn as an envelope, not as its tubes` };
+  const { wallsOf, caps } = wallsAndOpenings(definition, model, kernel, 0);
+  const { pieces } = closedSpaces(kernel, [...[...wallsOf.values()].flat(), ...caps]);
+  if (pieces.length === 0) return { volume: null, chambers: 0, reason: 'the walls close round no space' };
+  return { volume: pieces.reduce((sum, piece) => sum + kernel.volume(piece), 0), chambers: pieces.length, reason: null };
+}
+
 export function fluidDomain(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel, options: FluidDomainOptions): FluidDomain {
   const notes: string[] = [];
   const extension = options.extension ?? 0;
@@ -129,60 +212,15 @@ export function fluidDomain(definition: AssemblyDefinition, model: AssemblyModel
     if (part.status !== 'drawn') notes.push(`${part.componentId} is not drawn and is not in the domain: ${part.message ?? part.status}`);
   }
   const drawn = model.parts.filter((p) => p.status === 'drawn');
-
-  // ------------------------------------------------------------- walls, in the assembly's frame
   const world = (part: BuiltPart, solid: Solid) => solidToAssembly(kernel, solid, part.transform);
-  const wallsOf = new Map<string, Solid[]>();
-  for (const part of drawn) {
-    const role = roleOf(part);
-    if (role.role !== 'wall') continue;
-    const skip = new Set(role.exclude ?? []);
-    const solids: Solid[] = [];
-    part.solids.forEach((solid, index) => {
-      if (skip.has(index)) return;
-      for (const offset of [[0, 0, 0] as Vec3, ...(part.copies?.[index] ?? [])]) {
-        solids.push(world(part, offset.some((x) => x !== 0) ? kernel.translate(solid, offset) : solid));
-      }
-    });
-    if (solids.length > 0) wallsOf.set(part.componentId, solids);
-  }
-
-  // ------------------------------------------------------------- every nozzle capped at its end
-  const { ports } = derivePorts(definition, model);
-  const openings: Opening[] = ports
-    .filter((p) => p.key === 'neck:outer-end' && p.insideRadius !== undefined && p.outsideRadius !== undefined)
-    .map((p) => ({
-      id: p.componentId,
-      centre: add(p.location, p.axis, extension),
-      axis: p.axis,
-      insideRadius: p.insideRadius!,
-      outsideRadius: p.outsideRadius!,
-    }));
+  const { wallsOf, openings, caps, extensions } = wallsAndOpenings(definition, model, kernel, extension);
   if (!openings.some((o) => o.id === options.chamber)) {
     throw new FluidDomainError(
       `${options.chamber} is not an opening: the chamber is asked for by a nozzle that leads into it (${openings.map((o) => o.id).join(', ') || 'none drawn'})`,
       'chamber'
     );
   }
-  const caps: Solid[] = [];
-  const extensions = new Map<string, Solid[]>();
-  for (const o of openings) {
-    const frame = { origin: add(o.centre, o.axis, -extension), axis: o.axis };
-    if (extension > 0) {
-      const pipe = kernel.tube(frame, o.insideRadius, o.outsideRadius, 0, extension);
-      caps.push(pipe);
-      extensions.set(`${o.id}:extension`, [pipe]);
-    }
-    caps.push(kernel.tube(frame, 0, o.outsideRadius, extension, extension + CAP));
-  }
-
-  // ------------------------------------------------------------- the box less every wall
-  const walls = [...[...wallsOf.values()].flat(), ...caps];
-  const around = union(walls.map((s) => kernel.bounds(s)));
-  const pad = 0.05 * Math.max(...[0, 1, 2].map((i) => around.max[i]! - around.min[i]!)) + 10;
-  const box = boxSolid(kernel, { min: add(around.min, [-pad, -pad, -pad]), max: add(around.max, [pad, pad, pad]) });
-  const boxBounds = kernel.bounds(box);
-  const pieces = kernel.solidsOf(kernel.cut(box, walls)).filter((piece) => !touches(kernel.bounds(piece), boxBounds));
+  const { pieces, boxBounds } = closedSpaces(kernel, [...[...wallsOf.values()].flat(), ...caps]);
   const inside = (o: Opening) => add(o.centre, o.axis, -0.5);
   const asking = openings.find((o) => o.id === options.chamber)!;
   const cavity = pieces.find((piece) => contains(kernel, piece, inside(asking)));

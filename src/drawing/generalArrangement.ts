@@ -11,7 +11,9 @@
 // It is regenerated whole whenever the definition changes.
 import { solidToAssembly, toAssembly, toAssemblyVector, type AssemblyModel, type BuiltPart } from '../assembly/buildAssembly.ts';
 import type { AssemblyDefinition } from '../definition.ts';
+import { internalVolume } from '../fluid/fluidDomain.ts';
 import type { GeometryKernel, Point2, Projection, Solid, Vec3 } from '../kernel/GeometryKernel.ts';
+import { partsListOf } from './partsList.ts';
 import {
   azimuth,
   cross,
@@ -162,8 +164,12 @@ export function generalArrangement(
     ...model.parts.filter((p) => p.status !== 'drawn').map((p) => `${p.name}: not drawn — ${p.message ?? p.status}`),
   ];
   const notesH = notesHeight(generatedNotes);
-  // The design data table, below the nozzle schedule: a heading and one row a datum, when given.
-  const designData = (options.designData ?? []).filter((d) => d.label.trim() !== '' && d.value.trim() !== '');
+  // The design data table, below the nozzle schedule: a heading and one row a datum, when given,
+  // then the vessel's masses where any part has a density.
+  const designData = [
+    ...(options.designData ?? []).filter((d) => d.label.trim() !== '' && d.value.trim() !== ''),
+    ...weightRows(definition, model, kernel, options),
+  ];
   const designH = designData.length > 0 ? 8 + designData.length * ROW : 0;
   const choose = () => {
     for (const sheet of SHEETS) {
@@ -474,6 +480,39 @@ export function generalArrangement(
  * and within the shell's outline on paper, which is exactly what the shell hides of something
  * wrapped round it. Not general hidden-line removal, and not offered as such.
  */
+/** Water's density for a hydrostatic test, kg/m³. */
+const WATER = 1000;
+
+/**
+ * The masses a general arrangement carries for the lift, the foundation and the hydrostatic test:
+ * empty, as the parts list totals it from the exact solid volumes, and full of water, adding every
+ * chamber's exact volume at 1000 kg/m³. No row at all where no part has a density — the parts list
+ * says which want one. A mass that is short of a part is a lower bound, the unsafe direction for a
+ * lift, so it says so; the full mass is then not given, nor where the volume cannot be known.
+ */
+function weightRows(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel, options: DrawingOptions) {
+  const empty = partsListOf(definition, model, kernel, options);
+  if (empty.total <= 0) return [];
+  const missing = empty.rows.filter((r) => r.mass === null).length;
+  const rows = [
+    {
+      label: 'Empty mass',
+      value: empty.complete ? `${fmt(empty.total)} kg` : `at least ${fmt(empty.total)} kg, ${missing} part${missing === 1 ? '' : 's'} without a density`,
+    },
+  ];
+  const inside = internalVolume(definition, model, kernel);
+  if (inside.volume !== null) rows.push({ label: 'Internal volume', value: `${(inside.volume / 1e9).toFixed(3)} m³` });
+  rows.push({
+    label: 'Mass full of water',
+    value: !empty.complete
+      ? 'not given: the empty mass is incomplete'
+      : inside.volume === null
+        ? `not given: ${inside.reason}`
+        : `${fmt(empty.total + (inside.volume / 1e9) * WATER)} kg`,
+  });
+  return rows;
+}
+
 function fromMesh(
   kernel: GeometryKernel,
   solid: Solid,

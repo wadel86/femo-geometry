@@ -115,6 +115,33 @@ test('design data, worded by the caller, is a table under the nozzle schedule; n
   assert.ok(!texts(generalArrangement(vertical, model, kernel, { title: 'Test vessel' })).includes('DESIGN DATA'));
 });
 
+test('the masses follow the design data: empty from the parts list, full of water from every chamber; no density, no rows', () => {
+  const model = new AssemblyBuilder(kernel).build(vertical);
+  const steel = { grade: 'Test steel', density: 7850 };
+  const materials = Object.fromEntries(vertical.components.map((c) => [c.id, steel]));
+  const designData = [{ label: 'Design pressure', value: '1.6 MPa' }];
+  const words = texts(generalArrangement(vertical, model, kernel, { title: 'Test vessel', designData, materials }));
+  const value = (label: string) => words[words.indexOf(label) + 1]!;
+  assert.deepEqual(
+    words.slice(words.indexOf('DESIGN DATA') + 1).filter((_, i) => i % 2 === 0).slice(0, 4),
+    ['Design pressure', 'Empty mass', 'Internal volume', 'Mass full of water']
+  );
+  const empty = Number(value('Empty mass').replace(' kg', ''));
+  const volume = Number(value('Internal volume').replace(' m³', ''));
+  // The run alone, by hand: the course and two 2:1 heads. Each nozzle adds its bore, to its outer end.
+  const run = Math.PI * 600 ** 2 * COURSE + 2 * (2 / 3) * Math.PI * 600 ** 2 * 300;
+  assert.ok(volume * 1e9 > run && volume * 1e9 < run + 2 * Math.PI * 75 ** 2 * 250, `${volume} m³ is the run and two bores`);
+  assert.ok(Math.abs(Number(value('Mass full of water').replace(' kg', '')) - (empty + volume * 1000)) <= 1.5, 'empty plus the water');
+
+  // One part without a density: the empty mass is a lower bound, and the full one is withheld.
+  const short = { ...materials, OUT: { grade: 'Unknown' } };
+  const partial = texts(generalArrangement(vertical, model, kernel, { title: 'Test vessel', materials: short }));
+  assert.match(partial[partial.indexOf('Empty mass') + 1]!, /^at least \d+ kg, 1 part without a density$/);
+  assert.equal(partial[partial.indexOf('Mass full of water') + 1], 'not given: the empty mass is incomplete');
+
+  assert.ok(!texts(generalArrangement(vertical, model, kernel, { title: 'Test vessel' })).includes('Empty mass'));
+});
+
 test('nothing built, nothing drawn: refused rather than an empty sheet', () => {
   const definition: AssemblyDefinition = {
     components: [part('S', 'cylindrical_shell', { inside_diameter: D, thickness: -1, course_length: COURSE }, 0)],
