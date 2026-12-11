@@ -18,6 +18,14 @@ export interface DrawingOptions {
    * its density in kg/m³. The definition names no grade, so a sheet that needs one is told it.
    */
   readonly materials?: Readonly<Record<string, { readonly grade?: string; readonly density?: number }>>;
+  /**
+   * The vessel's design data as the caller words it — design pressure, temperature, corrosion
+   * allowance and the rest, each a label and a value with its unit — printed as the general
+   * arrangement's design data table. The definition holds none of it: the conditions are the
+   * assembly's, and which classification a code names (an examination group, a construction
+   * category) is the caller's to say, so the kernel prints rows rather than reading fields.
+   */
+  readonly designData?: readonly { readonly label: string; readonly value: string }[];
 }
 
 export class DrawingError extends Error {}

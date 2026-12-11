@@ -12,7 +12,9 @@
 //                  chamber the opening `chamber` leads into: its manifest (format 'manifest', the
 //                  default) or its STEP ('step'); 422 with the input to change when it cannot be
 //                  derived
-//   POST /drawing  {definition, title?, sheet?, materials?} → a drawing (image/svg+xml) on an ISO A sheet.
+//   POST /drawing  {definition, title?, sheet?, materials?, designData?} → a drawing (image/svg+xml)
+//                  on an ISO A sheet. `designData` [{label, value}] is the general arrangement's
+//                  design data table, worded by the caller.
 //                  sheet 'general_arrangement', the default: the elevation by hidden-line removal,
 //                  the orientation diagram, the dimensions, the nozzle schedule and the title
 //                  block. sheet 'nozzle_details': each nozzle cut through its own axis, hatched,
@@ -102,6 +104,17 @@ function materialsOf(value: unknown): DrawingOptions['materials'] {
     out[id] = { ...(grade !== undefined ? { grade } : {}), ...(density !== undefined ? { density } : {}) };
   }
   return out;
+}
+
+/** `designData`, `[{label, value}]`, checked: both strings. */
+function designDataOf(value: unknown): DrawingOptions['designData'] {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new BadRequest('"designData" is a list of {label, value}');
+  return value.map((entry, i) => {
+    const { label, value: datum } = (entry ?? {}) as { label?: unknown; value?: unknown };
+    if (typeof label !== 'string' || typeof datum !== 'string') throw new BadRequest(`"designData[${i}]" is {label, value}, both strings`);
+    return { label, value: datum };
+  });
 }
 
 /**
@@ -204,9 +217,15 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   if (request.method === 'POST' && path === '/drawing') {
     const raw = await body(request);
     const { definition: declared } = parse(raw);
-    const { title, sheet = 'general_arrangement', materials } = JSON.parse(raw) as { title?: unknown; sheet?: unknown; materials?: unknown };
+    const { title, sheet = 'general_arrangement', materials, designData } = JSON.parse(raw) as {
+      title?: unknown;
+      sheet?: unknown;
+      materials?: unknown;
+      designData?: unknown;
+    };
     if (title !== undefined && typeof title !== 'string') throw new BadRequest('"title" is the vessel\'s name, a string');
     const checkedMaterials = materialsOf(materials);
+    const checkedDesignData = designDataOf(designData);
     // Own keys only: "toString" is no sheet.
     const draw = typeof sheet === 'string' && Object.hasOwn(SHEETS, sheet) ? SHEETS[sheet] : undefined;
     if (draw === undefined) {
@@ -215,7 +234,12 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     const startedAt = performance.now();
     const { definition, details } = applyConstructionDetails(declared);
     const model = withDetailNotes(builder.build(definition), details);
-    const svg = draw(definition, model, kernel, { ...(title ? { title } : {}), revision, ...(checkedMaterials ? { materials: checkedMaterials } : {}) });
+    const svg = draw(definition, model, kernel, {
+      ...(title ? { title } : {}),
+      revision,
+      ...(checkedMaterials ? { materials: checkedMaterials } : {}),
+      ...(checkedDesignData ? { designData: checkedDesignData } : {}),
+    });
     response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': Buffer.byteLength(svg) });
     response.end(svg);
     console.log(`[geometry] ${path} ${sheet}, ${definition.components.length} components, ${(performance.now() - startedAt).toFixed(0)} ms`);

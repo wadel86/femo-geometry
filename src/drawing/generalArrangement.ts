@@ -162,13 +162,16 @@ export function generalArrangement(
     ...model.parts.filter((p) => p.status !== 'drawn').map((p) => `${p.name}: not drawn — ${p.message ?? p.status}`),
   ];
   const notesH = notesHeight(generatedNotes);
+  // The design data table, below the nozzle schedule: a heading and one row a datum, when given.
+  const designData = (options.designData ?? []).filter((d) => d.label.trim() !== '' && d.value.trim() !== '');
+  const designH = designData.length > 0 ? 8 + designData.length * ROW : 0;
   const choose = () => {
     for (const sheet of SHEETS) {
       const innerWidth = sheet.width - LEFT_MARGIN - MARGIN;
       const innerHeight = sheet.height - 2 * MARGIN;
       const areaWidth = innerWidth - RIGHT_COLUMN - 2 * DIMENSION_ROOM;
       const areaHeight = innerHeight - 2 * DIMENSION_ROOM;
-      const column = innerHeight - TITLE_BLOCK - notesH - scheduleRows * ROW - 16;
+      const column = innerHeight - TITLE_BLOCK - notesH - scheduleRows * ROW - 16 - designH;
       if (column < 90) continue;
       const scale = SCALES.find((n) => extentU / n <= areaWidth && extentV / n <= areaHeight);
       if (scale !== undefined && (scale <= PREFERRED_SCALE || sheet.name === 'A0')) return { sheet, scale, column: Math.min(column, RIGHT_COLUMN - 10) };
@@ -440,6 +443,21 @@ export function generalArrangement(
       if (i < row.length - 1) line(x, y, x, y + ROW, 'cellLine');
     });
   });
+
+  // ---------------------------------------------------------------- design data
+  if (designData.length > 0) {
+    const dataY = tableY + rows.length * ROW + 8;
+    const labelW = 70;
+    text(tableX, dataY - 1.5, 'DESIGN DATA', { size: 3.2, bold: true });
+    designData.forEach(({ label, value }, r) => {
+      const y = dataY + r * ROW;
+      out.push(`<rect x="${tableX}" y="${y}" width="${tableW}" height="${ROW}" class="cell"/>`);
+      line(tableX + labelW, y, tableX + labelW, y + ROW, 'cellLine');
+      const clip = (s: string, width: number) => (s.length > width / 1.7 ? s.slice(0, Math.floor(width / 1.7) - 1) + '…' : s);
+      text(tableX + 1.2, y + ROW - 2.2, clip(label, labelW), { size: 2.6, bold: true });
+      text(tableX + labelW + 1.2, y + ROW - 2.2, clip(value, tableW - labelW), { size: 2.6 });
+    });
+  }
 
   // ---------------------------------------------------------------- notes and title block
   const titleY = frameY + frameH - TITLE_BLOCK;
