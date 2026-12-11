@@ -1,0 +1,134 @@
+// RCC-M Volume J's vertical storage tank: a flat bottom the first course stands on, and a conical
+// or dome roof on the last. Generic dimensions — a 10 m tank of 2 m courses, 10, 8 and 6 mm.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { AssemblyBuilder, solidToAssembly } from '../src/assembly/buildAssembly.ts';
+import { resolveGeometry } from '../src/assembly/resolve.ts';
+import type { AssemblyDefinition, ComponentDefinition } from '../src/definition.ts';
+import { kernel, part } from './fixtures.ts';
+
+const close = (actual: number, expected: number, tolerance = 1e-6) =>
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not ${expected} ± ${tolerance}`);
+
+const D = 10000;
+const a = D / 2;
+const BOTTOM = { inside_diameter: D, thickness: 8, bottom_projection: 80, annular_plate_width: 600 };
+const CONE = { inside_diameter: D, thickness: 6, roof_slope_angle: 20 };
+const DOME = { inside_diameter: D, thickness: 6, crown_radius: 10000 };
+
+const tank = (bottom: Record<string, number> | null, roof: ComponentDefinition | null): AssemblyDefinition => ({
+  components: [
+    ...(bottom ? [part('B', 'tank_flat_bottom', bottom, 0)] : []),
+    ...[10, 8, 6].map((t, i) => part(`S${i + 1}`, 'cylindrical_shell', { inside_diameter: D, thickness: t, course_length: 2000 }, i + 1)),
+    ...(roof ? [roof] : []),
+  ],
+  placements: {},
+  reversed: [],
+});
+const build = (definition: AssemblyDefinition) => new AssemblyBuilder(kernel).build(definition);
+const partOf = (definition: AssemblyDefinition, id: string) => build(definition).parts.find((p) => p.componentId === id)!;
+const boundsOf = (p: ReturnType<typeof partOf>, index = 0) => kernel.bounds(solidToAssembly(kernel, p.solids[index]!, p.transform));
+
+test('the flat bottom lies under the first course, projecting e_b past its mid-plane, its annular seam an edge', () => {
+  const definition = tank(BOTTOM, part('R', 'tank_conical_roof', CONE, 4));
+  const model = build(definition);
+  const bottom = model.parts.find((p) => p.componentId === 'B')!;
+  assert.equal(bottom.status, 'drawn', bottom.message);
+  assert.ok(kernel.isValid(bottom.solids[0]!));
+  const rim = a + 10 / 2 + 80;
+  // Under the course: the plate from z = 0 down to −t... and the first course on its upper face.
+  const box = boundsOf(bottom);
+  close(box.max[2]! - box.min[2]!, 8);
+  close(box.max[0]!, rim, 1e-6);
+  const course = boundsOf(model.parts.find((p) => p.componentId === 'S1')!);
+  close(course.min[2]!, box.max[2]!);
+  // One plate, its volume the disc.
+  close(kernel.volume(bottom.solids[0]!), Math.PI * rim * rim * 8, 1e-6 * Math.PI * rim * rim * 8);
+  // The seam: a circle of radius rim − w_a on both faces, as edges of the drawing.
+  const seam = rim - 600;
+  const keys = bottom.landmarks!.map((l) => l.key);
+  assert.ok(keys.includes('annular-seam-upper') && keys.includes('annular-seam-lower'));
+  const circles = kernel
+    .tessellate(bottom.solids[0]!, 1)
+    .edges.filter((e) => e.closed && Math.abs(Math.hypot(e.start[0], e.start[1]) - seam) < 1e-3);
+  assert.equal(circles.length, 2, 'the annular seam is an edge on each face');
+  // The course sits on the plate: a joint with nothing wrong with it.
+  const joints = resolveGeometry(definition, model, kernel).joints;
+  const joint = joints.find((j) => j.id === 'B:lower~S1:lower');
+  assert.ok(joint, joints.map((j) => j.id).join(', '));
+  assert.deepEqual(joint.issues, []);
+});
+
+test('an unstated projection is drawn flush with the course; one short of its wall, or a ring that stops outside the bore, is refused', () => {
+  const flush = partOf(tank({ inside_diameter: D, thickness: 8 }, null), 'B');
+  assert.equal(flush.status, 'drawn', flush.message);
+  close(boundsOf(flush).max[0]!, a + 10, 1e-6);
+  assert.deepEqual(flush.notes.map((n) => n.symbol), ['bottom_projection']);
+
+  const refused = (dimensions: Record<string, number>) => partOf(tank({ ...BOTTOM, ...dimensions }, null), 'B').scope?.parameter;
+  assert.equal(refused({ bottom_projection: 4 }), 'bottom_projection');
+  assert.equal(refused({ annular_plate_width: 50 }), 'annular_plate_width');
+  assert.equal(refused({ annular_plate_width: 6000 }), 'annular_plate_width');
+});
+
+test('the conical roof sits on the last course and rises D/2·tan θ inside; its curb is an angle of the stated area', () => {
+  const definition = tank(BOTTOM, part('R', 'tank_conical_roof', { ...CONE, top_curb_area: 1500 }, 4));
+  const model = build(definition);
+  const roof = model.parts.find((p) => p.componentId === 'R')!;
+  assert.equal(roof.status, 'drawn', roof.message);
+  for (const solid of roof.solids) assert.ok(kernel.isValid(solid));
+  const top = boundsOf(model.parts.find((p) => p.componentId === 'S3')!).max[2]!;
+  const theta = (20 * Math.PI) / 180;
+  const box = boundsOf(roof);
+  close(box.min[2]!, top);
+  close(box.max[2]! - top, a * Math.tan(theta) + 6 / Math.cos(theta), 1e-6);
+  // Cut square at the course's outside face, a 6 mm plate at 20° reaching past it.
+  close(box.max[0]!, a + 6, 1e-6);
+  // The curb: A = c(2L − c) at c = L/10, against the course's top.
+  assert.equal(roof.solids.length, 2);
+  close(kernel.volume(roof.solids[1]!), 2 * Math.PI * 1500 * (a + 6 + centroidOffset(1500)), 1e-3 * 2 * Math.PI * 1500 * a);
+  assert.ok(roof.notes.some((n) => n.scope?.reason === 'represented' && n.scope?.parameter === 'top_curb_area'));
+  const joint = resolveGeometry(definition, model, kernel).joints.find((j) => j.id === 'S3:upper~R:lower');
+  assert.ok(joint);
+  assert.deepEqual(joint.issues, []);
+
+  // The specimen's own volume: the wall t along the normal, swept over the slant from bore to apex,
+  // less what the square cut takes off the outside corner.
+  const bare = partOf(tank(null, part('R', 'tank_conical_roof', CONE, 4)), 'R');
+  const slant = a / Math.cos(theta);
+  const swept = Math.PI * (a + 6 / (2 * Math.sin(theta))) * slant * 6;
+  close(kernel.volume(bare.solids[0]!), swept, 2e-3 * swept);
+});
+
+/** The radial distance of an equal-leg angle's centroid from its heel, L = sqrt(A/0.19), c = L/10. */
+function centroidOffset(area: number): number {
+  const L = Math.sqrt(area / 0.19);
+  const c = L / 10;
+  // Vertical leg c × L at x = c/2, horizontal leg (L − c) × c at x = c + (L − c)/2.
+  return (c * L * (c / 2) + (L - c) * c * (c + (L - c) / 2)) / area;
+}
+
+test('the dome roof is a cap of R_s with no knuckle, rising R_s − sqrt(R_s² − (D/2)²)', () => {
+  const definition = tank(BOTTOM, part('R', 'tank_dome_roof', DOME, 4));
+  const model = build(definition);
+  const roof = model.parts.find((p) => p.componentId === 'R')!;
+  assert.equal(roof.status, 'drawn', roof.message);
+  assert.ok(kernel.isValid(roof.solids[0]!));
+  const top = boundsOf(model.parts.find((p) => p.componentId === 'S3')!).max[2]!;
+  const rise = 10000 - Math.sqrt(10000 ** 2 - a * a);
+  const box = boundsOf(roof);
+  close(box.min[2]!, top);
+  close(box.max[2]! - top, rise + 6, 1e-6);
+  assert.deepEqual(roof.notes, []);
+  // The cap's volume: the shell between R_s and R_s + t above the seat, less the square cut.
+  const zc = -Math.sqrt(10000 ** 2 - a * a);
+  const cap = (R: number) => (Math.PI / 3) * (R + zc) ** 2 * (3 * R - (R + zc));
+  const shell = cap(10006) - cap(10000);
+  close(kernel.volume(roof.solids[0]!), shell, 2e-3 * shell);
+  const joint = resolveGeometry(definition, model, kernel).joints.find((j) => j.id === 'S3:upper~R:lower');
+  assert.ok(joint);
+  assert.deepEqual(joint.issues, []);
+
+  assert.equal(partOf(tank(null, part('R', 'tank_dome_roof', { ...DOME, crown_radius: 4000 }, 4)), 'R').scope?.parameter, 'crown_radius');
+  assert.equal(partOf(tank(null, part('R', 'tank_conical_roof', { ...CONE, roof_slope_angle: 90 }, 4)), 'R').scope?.parameter, 'roof_slope_angle');
+});

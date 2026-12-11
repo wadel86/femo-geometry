@@ -104,6 +104,12 @@ export const Kind = {
   // RCC-M B3683.6: a concentric butt-welding reducer in the run. Catalogued on develop (TRESCA
   // DBR fd8c01b, in 3ac0e1d).
   PIPE_REDUCER: 'pipe_reducer',
+  // RCC-M Volume J's vertical atmospheric storage tank (TRESCA DBR, chore/rccm-volume-j-tanks
+  // 25b3d51c): the flat bottom the first course stands on, and the two self-supporting roofs that
+  // sit on the last. Drafts until that reaches develop.
+  TANK_FLAT_BOTTOM: 'tank_flat_bottom',
+  TANK_CONICAL_ROOF: 'tank_conical_roof',
+  TANK_DOME_ROOF: 'tank_dome_roof',
 } as const;
 
 /** The kinds above that only the catalogue's draft entries know: no `ComponentType` names them. */
@@ -114,6 +120,9 @@ export const DRAFT_KINDS: ReadonlySet<string> = new Set([
   Kind.TUBE_BUNDLE,
   Kind.LIFTING_LUG,
   Kind.SEGMENTAL_BAFFLES,
+  Kind.TANK_FLAT_BOTTOM,
+  Kind.TANK_CONICAL_ROOF,
+  Kind.TANK_DOME_ROOF,
 ]);
 
 /** The dimensions the builders read, as `CodeSymbol.wireValue()` spells them. */
@@ -342,6 +351,15 @@ export const Sym = {
   /** L_1, L_2: the cylindrical lengths at the large and small ends, B3683.6 b). */
   REDUCER_LARGE_END_LENGTH: 'reducer_large_end_length',
   REDUCER_SMALL_END_LENGTH: 'reducer_small_end_length',
+  // RCC-M Volume J's storage tank, on TRESCA DBR's names (drafts with the three tank kinds).
+  /** e_b: how far the bottom plate projects radially beyond the first course's mid-plane, J 3235.2 b). */
+  BOTTOM_PROJECTION: 'bottom_projection',
+  /** w_a: the radial width of an annular bottom ring; stating it makes the bottom annular. */
+  ANNULAR_PLATE_WIDTH: 'annular_plate_width',
+  /** θ: a conical roof's slope, degrees from the HORIZONTAL, J 3233.3. */
+  ROOF_SLOPE_ANGLE: 'roof_slope_angle',
+  /** The top curb's cross-section, mm²: the angle at the shell-to-roof corner alone, J 3234.1. */
+  TOP_CURB_AREA: 'top_curb_area',
   // RCC-M H3232 / Annexe ZVI's linear support member, on TRESCA DBR's names: the engine reads the
   // section's PROPERTIES, so the kernel draws what A and l fix and nothing it would have to invent.
   /** A: the member's cross-sectional area, mm². */
@@ -754,6 +772,9 @@ export const RUN_KINDS_THAT_CLOSE: ReadonlySet<string> = new Set([
   Kind.QUICK_ACTUATING_CLOSURE,
   Kind.STAYED_SURFACE,
   Kind.DISHED_COVER_TYPE_D,
+  Kind.TANK_FLAT_BOTTOM,
+  Kind.TANK_CONICAL_ROOF,
+  Kind.TANK_DOME_ROOF,
 ]);
 
 /** Reads one dimension, or says which part lacks it. */
