@@ -27,7 +27,7 @@ import {
   fmt,
   LEFT_MARGIN,
   MARGIN,
-  NOTES,
+  notesHeight,
   openingsOf,
   Page,
   RIGHT_COLUMN,
@@ -229,7 +229,15 @@ export function headDetails(
   const tableX = columnX + 5;
   const tableY = frameY + 8;
   const titleY = frameY + frameH - TITLE_BLOCK;
-  const notesY = titleY - NOTES;
+  // The notes are measured first: the box takes its height from them and the table stops above it.
+  const generated = [
+    'Dimensions in mm. Section through the axis, pole up; plan seen from outside along the axis.',
+    'Holes are where the bore meets the mean surface, projected on the plan. RADIUS from the vessel axis, HEIGHT above the tangent line, AXIS the angle to the vessel axis.',
+    'Generated from the vessel definition: not for construction until checked and approved.',
+    ...heads.flatMap((h) => h.notes),
+    ...skipped,
+  ];
+  const notesY = titleY - notesHeight(generated);
   const fit = Math.max(0, Math.floor((notesY - tableY - 12) / ROW));
   if (rows.length > 0) {
     text(tableX, tableY - 1.5, 'MARKING OUT', { size: 3.2, bold: true });
@@ -256,13 +264,6 @@ export function headDetails(
   }
 
   // ---------------------------------------------------------------- notes and title block
-  const generated = [
-    'Dimensions in mm. Section through the axis, pole up; plan seen from outside along the axis.',
-    'Holes are where the bore meets the mean surface, projected on the plan. RADIUS from the vessel axis, HEIGHT above the tangent line, AXIS the angle to the vessel axis.',
-    'Generated from the vessel definition: not for construction until checked and approved.',
-    ...heads.flatMap((h) => h.notes),
-    ...skipped,
-  ];
   page.notes(columnX + 5, notesY, generated);
   page.titleBlock(columnX, titleY, 'HEAD DETAILS', `1:${scale}`, sheet, options);
   return page.document(sheet, `${options.title ?? 'Vessel'} — head details`, '', patterns.join(''));

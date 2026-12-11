@@ -33,6 +33,7 @@ import { CONVOLUTED_BUILDERS } from './convoluted.ts';
 import { eccentricConicalShell, offsetConicalShell } from './eccentric.ts';
 import { TUBESHEET_BUILDERS } from './exchangers.ts';
 import { forgedTransitionRing } from './transitionRing.ts';
+import { TANK_BUILDERS } from './tanks.ts';
 import { dividingPlates, obroundVessel, octagonalVessel, rectangularVessel } from './special.ts';
 import type {
   CourseShape,
@@ -1944,6 +1945,7 @@ export const RUN_BUILDERS: Readonly<Record<string, RunBuilder>> = {
   clamped_connection: clampedConnection,
   ...CONVOLUTED_BUILDERS,
   ...TUBESHEET_BUILDERS,
+  ...TANK_BUILDERS,
   eccentric_conical_shell: eccentricConicalShell,
   forged_transition_ring: forgedTransitionRing,
 };

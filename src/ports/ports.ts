@@ -8,8 +8,8 @@
 //
 // Everything is in millimetres, in the assembly's frame, Z being the vessel axis.
 import {
-  Kind,
   Sym,
+  TUBESHEET_KINDS,
   scope,
   type AlignmentDatum,
   type AssemblyDefinition,
@@ -444,13 +444,7 @@ export function derivePorts(definition: AssemblyDefinition, model: AssemblyModel
   return { ports, joints };
 }
 
-const TUBESHEETS: ReadonlySet<string> = new Set([
-  Kind.U_TUBE_TUBESHEET,
-  Kind.FIXED_TUBESHEET,
-  Kind.FLOATING_TUBESHEET_IMMERSED,
-  Kind.FLOATING_TUBESHEET_EXTERNALLY_SEALED,
-  Kind.FLOATING_TUBESHEET_INTERNALLY_SEALED,
-]);
+const TUBESHEETS = TUBESHEET_KINDS;
 
 /**
  * What a bundle and the plate it ends in do not agree on, and whether the joint is one §4.18.10

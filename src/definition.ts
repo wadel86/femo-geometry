@@ -104,6 +104,16 @@ export const Kind = {
   // RCC-M B3683.6: a concentric butt-welding reducer in the run. Catalogued on develop (TRESCA
   // DBR fd8c01b, in 3ac0e1d).
   PIPE_REDUCER: 'pipe_reducer',
+  // RCC-M Volume J's vertical atmospheric storage tank (TRESCA DBR, chore/rccm-volume-j-tanks
+  // 25b3d51c): the flat bottom the first course stands on, and the two self-supporting roofs that
+  // sit on the last. Drafts until that reaches develop.
+  TANK_FLAT_BOTTOM: 'tank_flat_bottom',
+  TANK_CONICAL_ROOF: 'tank_conical_roof',
+  TANK_DOME_ROOF: 'tank_dome_roof',
+  // J 3252.2's other bottoms, butt welded to the first course (TRESCA 3D, feat/tank-shaped-bottoms
+  // on DBR's low-pressure branch). Drafts with the three above.
+  TANK_CONICAL_BOTTOM: 'tank_conical_bottom',
+  TANK_DISHED_BOTTOM: 'tank_dished_bottom',
 } as const;
 
 /** The kinds above that only the catalogue's draft entries know: no `ComponentType` names them. */
@@ -114,6 +124,11 @@ export const DRAFT_KINDS: ReadonlySet<string> = new Set([
   Kind.TUBE_BUNDLE,
   Kind.LIFTING_LUG,
   Kind.SEGMENTAL_BAFFLES,
+  Kind.TANK_FLAT_BOTTOM,
+  Kind.TANK_CONICAL_ROOF,
+  Kind.TANK_DOME_ROOF,
+  Kind.TANK_CONICAL_BOTTOM,
+  Kind.TANK_DISHED_BOTTOM,
 ]);
 
 /** The dimensions the builders read, as `CodeSymbol.wireValue()` spells them. */
@@ -121,6 +136,8 @@ export const Sym = {
   INSIDE_DIAMETER: 'inside_diameter',
   THICKNESS: 'thickness',
   COURSE_LENGTH: 'course_length',
+  /** ρ: the metal's density, kg/m³, where a part states its own rather than taking its grade's. */
+  MASS_DENSITY: 'mass_density',
   CROWN_RADIUS: 'crown_radius',
   KNUCKLE_RADIUS: 'knuckle_radius',
   FLARE_RADIUS: 'flare_radius',
@@ -184,6 +201,19 @@ export const Sym = {
   PAD_FILLET_WELD_LEG: 'pad_fillet_weld_leg',
   INNER_FILLET_WELD_LEG: 'inner_fillet_weld_leg',
   NOZZLE_SPACING: 'nozzle_spacing',
+  /** EN 13445-3 9.7's w: outside of the neck or pad to the nearest wall discontinuity. */
+  DISCONTINUITY_DISTANCE: 'discontinuity_distance',
+  /** CODAP C5.1's x: the same measure under its own symbol. */
+  DISTANCE_TO_DISCONTINUITY: 'distance_to_discontinuity',
+  /**
+   * EN 13445-3 9.7.2's kind of that discontinuity, 1 to 7 in the engine's numbering: 1 a cylinder
+   * at a dished end, a cone's large end, a flat end or a flange; 2 at a cone's small end, a convex
+   * sphere or a cylinder on another axis; 3 at a bellows; 4 and 5 a cone at its large and small
+   * end; 6 a bolted spherical cover at its flange; 7 a hemispherical end at its junction.
+   */
+  DISCONTINUITY_KIND: 'discontinuity_kind',
+  /** EN 13445-3 9.6's L_b: centre to centre with the neighbouring opening. */
+  NEIGHBOUR_CENTRE_DISTANCE: 'neighbour_centre_distance',
   SUPPORT_TO_DISCONTINUITY: 'support_to_discontinuity',
   // §4.18, the tubesheet and its bundle.
   TUBE_PITCH: 'tube_pitch',
@@ -329,6 +359,19 @@ export const Sym = {
   /** L_1, L_2: the cylindrical lengths at the large and small ends, B3683.6 b). */
   REDUCER_LARGE_END_LENGTH: 'reducer_large_end_length',
   REDUCER_SMALL_END_LENGTH: 'reducer_small_end_length',
+  // RCC-M Volume J's storage tank, on TRESCA DBR's names (drafts with the three tank kinds).
+  /** e_b: how far the bottom plate projects radially beyond the first course's mid-plane, J 3235.2 b). */
+  BOTTOM_PROJECTION: 'bottom_projection',
+  /** w_a: the radial width of an annular bottom ring; stating it makes the bottom annular. */
+  ANNULAR_PLATE_WIDTH: 'annular_plate_width',
+  /** θ: a conical roof's slope, degrees from the HORIZONTAL, J 3233.3. */
+  ROOF_SLOPE_ANGLE: 'roof_slope_angle',
+  /** θ_b: a conical bottom's slope, degrees from the HORIZONTAL, apex down, J 3252.2. */
+  BOTTOM_SLOPE_ANGLE: 'bottom_slope_angle',
+  /** A shaped bottom's reinforcing ring at the shell junction, mm²: the area J 3224.2 c) and d) count. */
+  BOTTOM_RING_AREA: 'bottom_ring_area',
+  /** The top curb's cross-section, mm²: the angle at the shell-to-roof corner alone, J 3234.1. */
+  TOP_CURB_AREA: 'top_curb_area',
   // RCC-M H3232 / Annexe ZVI's linear support member, on TRESCA DBR's names: the engine reads the
   // section's PROPERTIES, so the kernel draws what A and l fix and nothing it would have to invent.
   /** A: the member's cross-sectional area, mm². */
@@ -729,6 +772,15 @@ export interface JointParameters {
 
 export type AlignmentDatum = 'inside_flush' | 'outside_flush' | 'mid_wall';
 
+/** §4.18's tubesheets: the plates a tube bundle's tubes end in. */
+export const TUBESHEET_KINDS: ReadonlySet<string> = new Set([
+  Kind.U_TUBE_TUBESHEET,
+  Kind.FIXED_TUBESHEET,
+  Kind.FLOATING_TUBESHEET_IMMERSED,
+  Kind.FLOATING_TUBESHEET_EXTERNALLY_SEALED,
+  Kind.FLOATING_TUBESHEET_INTERNALLY_SEALED,
+]);
+
 /** Parts of the run that close it: drawn turned over when they close its bottom. */
 export const RUN_KINDS_THAT_CLOSE: ReadonlySet<string> = new Set([
   Kind.HEMISPHERICAL_HEAD,
@@ -741,6 +793,11 @@ export const RUN_KINDS_THAT_CLOSE: ReadonlySet<string> = new Set([
   Kind.QUICK_ACTUATING_CLOSURE,
   Kind.STAYED_SURFACE,
   Kind.DISHED_COVER_TYPE_D,
+  Kind.TANK_FLAT_BOTTOM,
+  Kind.TANK_CONICAL_ROOF,
+  Kind.TANK_DOME_ROOF,
+  Kind.TANK_CONICAL_BOTTOM,
+  Kind.TANK_DISHED_BOTTOM,
 ]);
 
 /** Reads one dimension, or says which part lacks it. */

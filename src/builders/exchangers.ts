@@ -201,6 +201,11 @@ export const tubesheet: RunBuilder = (component, context) => {
       { key: 'lower-rim', z: 0, diameter: outside, role: 'Tubesheet rim, shell side', junction: 'lower' },
       { key: 'upper-rim', z: thickness, diameter: outside, role: 'Tubesheet rim, channel side', junction: 'upper' },
     ],
+    // The two faces a mesher puts in two different chambers, whichever way the plate is turned.
+    planes: [
+      { z: 0, role: 'Tubesheet face, shell side' },
+      { z: thickness, role: 'Tubesheet face, tube side' },
+    ],
     meridian: [
       [r, thickness / 2],
       [0, thickness / 2],
@@ -227,7 +232,8 @@ function boreOf(component: ComponentDefinition, context: MountedContext, what: s
 
 /**
  * The tube bundle — §4.18 — as ONE part carrying its pattern: `d_t` × `t_t` tubes on pitch `p`
- * out to `r_o`, standing in the shell from its upper end, where the tubesheet is, down `L_t`.
+ * out to `r_o`, standing in the shell `L_t` from the end its tubesheet is welded to — the upper
+ * end unless the only tubesheet is at the lower one.
  * The shell is its host for where it stands along the axis and nothing else: nothing welds a
  * bundle to its shell, so it has no attachment and no joint with it. What it joins is a
  * tubesheet, at each end of its tubes, all of them at once (`ports.ts`, `tube_to_tubesheet`).
@@ -301,8 +307,14 @@ export const tubeBundle: MountedBuilder = (component, context) => {
           'straight tubes on the full pattern'
         )
   );
+  // The tubes start at the tubesheet. With one at each end, or none, they stand from the upper end
+  // as they always did; with one only at the lower end — a U-tube run listed channel first — they
+  // stand from there, or a bundle shorter than its shell would end in nothing.
+  const ends = context.tubesheetEnds;
+  const fromLow = ends !== undefined && ends.low && !ends.high;
+  const span: [number, number] = fromLow ? [low, low + length] : [high - length, high];
   const first = centres[0] ?? [0, 0, 0];
-  const one: Solid = kernel.tube({ origin: [first[0], first[1], 0], axis: [0, 0, 1] }, tube / 2 - wall, tube / 2, high - length, high);
+  const one: Solid = kernel.tube({ origin: [first[0], first[1], 0], axis: [0, 0, 1] }, tube / 2 - wall, tube / 2, span[0], span[1]);
   const designCount = optionalDimension(component, Sym.TUBE_COUNT);
   if (designCount !== undefined && !Number.isInteger(designCount)) {
     throw new BuildError(component, `states ${designCount} tubes`, scope('out_of_scope', Sym.TUBE_COUNT, 'a whole number of tubes', String(designCount)));
@@ -312,7 +324,6 @@ export const tubeBundle: MountedBuilder = (component, context) => {
   // outer tube limit D_otl = 2·r_o + d_o, between their ends; each pass lane is its own zone, as
   // wide as the clear gap the drawn rows leave; and the annulus between that cylinder and the
   // shell's bore is the bypass stream's.
-  const span: [number, number] = [high - length, high];
   const axisFrame = { origin: [0, 0, 0] as Vec3, axis: [0, 0, 1] as Vec3 };
   const envelope = kernel.tube(axisFrame, 0, limit + tube / 2, span[0], span[1]);
   const subZones = (lanes?.azimuths ?? []).map((azimuth, k) => {
@@ -332,7 +343,7 @@ export const tubeBundle: MountedBuilder = (component, context) => {
     solids: [one],
     copies: [centres.slice(1).map((c): Vec3 => [c[0] - first[0], c[1] - first[1], 0])],
     footprint: 0,
-    anchorOffset: high,
+    anchorOffset: fromLow ? low : high,
     bundle: {
       count: pattern.length,
       pitch,
@@ -340,7 +351,7 @@ export const tubeBundle: MountedBuilder = (component, context) => {
       limitRadius: limit,
       tubeOutsideDiameter: tube,
       tubeThickness: wall,
-      ends: [high - length, high],
+      ends: span,
       ...(lanes ? { lanes } : {}),
       ...(designCount !== undefined ? { statedCount: designCount } : {}),
     },

@@ -120,7 +120,8 @@ export interface Proximity {
 /** A distance a rule reads, measured off the layout rather than typed. */
 export interface Measured {
   readonly value: number;
-  readonly unit: 'mm';
+  /** `none` for a value that names something rather than measures it, such as a kind. */
+  readonly unit: 'mm' | 'none';
   readonly basis: string;
   /** Whether a rule may read it in place of an unstated symbol; never in place of a stated one. */
   readonly fillable: boolean;
@@ -166,6 +167,7 @@ const STIFFENING_PLATES: ReadonlySet<string> = new Set([
   Kind.FLOATING_TUBESHEET_EXTERNALLY_SEALED,
   Kind.FLOATING_TUBESHEET_INTERNALLY_SEALED,
   Kind.FLAT_HEAD,
+  Kind.TANK_FLAT_BOTTOM,
   Kind.INTEGRAL_FLANGE,
   Kind.LOOSE_FLANGE,
 ]);
@@ -251,6 +253,12 @@ function sqrtRt(port: Pick<Port, 'surface' | 'thickness'>, fallback: number): nu
   return Math.sqrt(radius * port.thickness);
 }
 
+/** The run's expansion elements: bellows of §4.19 and §4.18.12's flanged-and-flued joint. */
+const EXPANSION_ELEMENTS: ReadonlySet<string> = new Set<string>([
+  Kind.U_SHAPED_BELLOWS_AS_FORMED, Kind.U_SHAPED_BELLOWS_ANNEALED, Kind.U_SHAPED_REINFORCED_BELLOWS_AS_FORMED,
+  Kind.U_SHAPED_REINFORCED_BELLOWS_ANNEALED, Kind.TOROIDAL_BELLOWS, Kind.FLANGED_AND_FLUED_EXPANSION_JOINT,
+]);
+
 const azimuthOf = (p: Vec3): number => (Math.atan2(p[1], p[0]) * 180) / Math.PI;
 
 /** Derives the discontinuities of a built assembly, how close they are, and what it measures. */
@@ -283,6 +291,11 @@ export function deriveZones(
       causes.push('curvature');
     }
     if (Math.abs(below.thickness - above.thickness) > 1e-6) causes.push('thickness');
+    // An expansion element ends in plain cylinders, so nothing differs at its welds: it is a
+    // discontinuity for what it is, the stiffness of the run changing there.
+    if ([below, above].some((p) => EXPANSION_ELEMENTS.has(parts.get(p.componentId)?.kind ?? ''))) {
+      causes.push('flexible element');
+    }
     const s = path.end(below.componentId, below.key === 'upper' ? 'upper' : 'lower');
     if (s === undefined) continue;
     const belowPart = parts.get(below.componentId);
@@ -559,8 +572,8 @@ export function deriveZones(
   // ---------------------------------------------------------------- what the rules read
   const measured: Record<string, Record<string, Measured>> = {};
   const layoutRevision = definition.layoutRevision ?? null;
-  const record = (componentId: string, symbol: string, value: number, basis: string, fillable: boolean) => {
-    (measured[componentId] ??= {})[symbol] = { value, unit: 'mm', basis, fillable, layoutRevision };
+  const record = (componentId: string, symbol: string, value: number, basis: string, fillable: boolean, unit: Measured['unit'] = 'mm') => {
+    (measured[componentId] ??= {})[symbol] = { value, unit, basis, fillable, layoutRevision };
   };
   const byId = new Map(discontinuities.map((d) => [d.id, d]));
 
@@ -583,6 +596,127 @@ export function deriveZones(
         Sym.NOZZLE_SPACING,
         best.value,
         `Chord between the outside surfaces of the necks of ${nozzle.name} and ${best.other} on the outside of their host — shorter than along the surface, so conservative`,
+        true
+      );
+    }
+  }
+
+  // EN 13445-3 9.7's w and CODAP C5.1's x: from the outside of the opening's neck or pad, along
+  // the surface, to the nearest change of the wall itself — a junction, a tangent line or a
+  // knuckle. Not another opening or an attachment, which are their own rules; not a weld seam,
+  // which changes nothing geometric.
+  // EN 13445-3 9.7.2's kind of the discontinuity w runs to, which its check needs beside w since
+  // the groups are priced up to five times apart. Only the seven kinds 9.7.2 lists: anything else —
+  // a thickness step on one axis, a tank's bottom or roof joint, an end's own knuckle — has none,
+  // and the check is left to say so rather than be handed a guess.
+  const CONES = new Set<string>([Kind.CONICAL_SHELL, Kind.ECCENTRIC_CONICAL_SHELL]);
+  const DISHED = new Set<string>([Kind.ELLIPSOIDAL_HEAD, Kind.TORISPHERICAL_HEAD, Kind.HEMISPHERICAL_HEAD]);
+  const FLAT = new Set<string>([
+    Kind.FLAT_HEAD, Kind.INTEGRAL_FLANGE, Kind.LOOSE_FLANGE,
+    Kind.U_TUBE_TUBESHEET, Kind.FIXED_TUBESHEET, Kind.FLOATING_TUBESHEET_IMMERSED,
+    Kind.FLOATING_TUBESHEET_EXTERNALLY_SEALED, Kind.FLOATING_TUBESHEET_INTERNALLY_SEALED,
+  ]);
+  const BELLOWS = new Set<string>([
+    Kind.U_SHAPED_BELLOWS_AS_FORMED, Kind.U_SHAPED_BELLOWS_ANNEALED, Kind.U_SHAPED_REINFORCED_BELLOWS_AS_FORMED,
+    Kind.U_SHAPED_REINFORCED_BELLOWS_ANNEALED, Kind.TOROIDAL_BELLOWS,
+  ]);
+  const COVERS = new Set<string>([Kind.SPHERICALLY_DISHED_COVER, Kind.DISHED_COVER_TYPE_B, Kind.DISHED_COVER_TYPE_C, Kind.DISHED_COVER_TYPE_D]);
+  /** Whether a cone meets the discontinuity at its larger end: its port there is the wider of its two. */
+  const atLargeEnd = (coneId: string, at: Discontinuity): boolean | undefined => {
+    const radius = (side: 'lower' | 'upper') => ports.find((p) => p.componentId === coneId && p.key === side)?.meanRadius;
+    const side = (['lower', 'upper'] as const).find((k) => {
+      const s = path.end(coneId, k);
+      return s !== undefined && Math.abs(s - at.meridional[0]) < 0.5;
+    });
+    if (!side) return undefined;
+    const here = radius(side);
+    const there = radius(side === 'lower' ? 'upper' : 'lower');
+    return here === undefined || there === undefined ? undefined : here > there;
+  };
+  const en13445Kind = (hostId: string, at: Discontinuity): { kind: number; clause: string; what: string } | undefined => {
+    const host = parts.get(hostId);
+    if (!host) return undefined;
+    // What the host meets there: the other side of a junction, or the end whose own tangent line
+    // or knuckle it is.
+    const other = at.componentIds.find((id) => id !== hostId);
+    const meets = other !== undefined ? parts.get(other) : at.componentIds.includes(hostId) ? undefined : parts.get(at.componentId);
+    if (host.kind === Kind.CYLINDRICAL_SHELL) {
+      if (!meets) return undefined;
+      if (DISHED.has(meets.kind)) return { kind: 1, clause: '9.7.2.1 a)', what: 'a cylinder at a dished end' };
+      if (FLAT.has(meets.kind) || COVERS.has(meets.kind)) return { kind: 1, clause: '9.7.2.1 a)', what: 'a cylinder at a flat end or a flange' };
+      if (CONES.has(meets.kind) && at.kind === 'junction') {
+        const large = atLargeEnd(meets.componentId, at);
+        if (large === true) return { kind: 1, clause: '9.7.2.1 a)', what: "a cylinder at a cone's large end" };
+        if (large === false) return { kind: 2, clause: '9.7.2.1 b)', what: "a cylinder at a cone's small end" };
+        return undefined;
+      }
+      if (BELLOWS.has(meets.kind)) return { kind: 3, clause: '9.7.2.1 c)', what: 'a cylinder at an expansion bellows' };
+      // Not a bellows: thick plate formed into a torus and an annular plate, which carries a
+      // discontinuity moment as a cone's small end does. So the most demanding group, never none:
+      // no kind would skip 9.7 for the opening altogether (TRESCA DBR, 2026-12-11).
+      if (meets.kind === Kind.FLANGED_AND_FLUED_EXPANSION_JOINT) {
+        return { kind: 2, clause: '9.7.2.1 b)', what: 'a cylinder at a flanged-and-flued expansion joint, read with the moment-carrying junctions' };
+      }
+      // Two cylinders: a discontinuity only where the axis turns. One axis is a thickness step.
+      if (meets.kind === Kind.CYLINDRICAL_SHELL && at.causes.includes('slope')) {
+        return { kind: 2, clause: '9.7.2.1 b)', what: 'a cylinder at another cylinder on a different axis' };
+      }
+      return undefined;
+    }
+    if (CONES.has(host.kind) && at.kind === 'junction' && at.componentIds.includes(hostId)) {
+      const large = atLargeEnd(hostId, at);
+      if (large === true) return { kind: 4, clause: '9.7.2.2 a)', what: "a cone at its large end" };
+      if (large === false) return { kind: 5, clause: '9.7.2.2 b)', what: "a cone at its small end" };
+      return undefined;
+    }
+    if (COVERS.has(host.kind) && at.kind === 'junction' && at.componentIds.includes(hostId)) {
+      return { kind: 6, clause: '9.7.2.3', what: 'a bolted spherical cover at its flange' };
+    }
+    if (host.kind === Kind.HEMISPHERICAL_HEAD && at.kind !== 'knuckle' && at.componentIds.includes(hostId)) {
+      return { kind: 7, clause: '9.7.2.5', what: 'a hemispherical end at its junction' };
+    }
+    return undefined;
+  };
+
+  const WALL_CHANGES = new Set<DiscontinuityKind>(['junction', 'tangent_line', 'knuckle']);
+  const wallChanges = discontinuities.filter((d) => WALL_CHANGES.has(d.kind));
+  for (const opening of openings) {
+    const nozzle = parts.get(opening.componentIds[1]);
+    if (!nozzle?.neck) continue;
+    let nearest: { distance: number; at: Discontinuity } | undefined;
+    for (const change of wallChanges) {
+      const { distance } = proximity(opening, change);
+      if (!nearest || distance < nearest.distance) nearest = { distance, at: change };
+    }
+    if (!nearest) continue;
+    const what = `${nearest.at.kind.replace('_', ' ')} (${nearest.at.causes.join(', ')}) of ${nearest.at.componentIds.map((id) => parts.get(id)?.name ?? id).join(' / ')}`;
+    const basis = `From the outside of ${nozzle.name}'s neck or pad, along the surface, to the nearest ${what}, nominal`;
+    record(nozzle.componentId, Sym.DISCONTINUITY_DISTANCE, nearest.distance, basis, true);
+    record(nozzle.componentId, Sym.DISTANCE_TO_DISCONTINUITY, nearest.distance, basis, true);
+    const kind = en13445Kind(opening.componentId, nearest.at);
+    if (kind) {
+      record(nozzle.componentId, Sym.DISCONTINUITY_KIND, kind.kind, `EN 13445-3 ${kind.clause}: ${kind.what}, at the ${what}`, true, 'none');
+    }
+  }
+
+  // EN 13445-3 9.6's L_b: centre to centre with the nearest other opening on the same host.
+  for (const opening of openings) {
+    const nozzle = parts.get(opening.componentIds[1]);
+    if (!nozzle?.neck) continue;
+    let best: { value: number; other: string } | undefined;
+    for (const other of openings) {
+      if (other === opening || other.componentId !== opening.componentId) continue;
+      const neighbour = parts.get(other.componentIds[1]);
+      if (!neighbour?.neck) continue;
+      const value = centreSpacing(opening, other);
+      if (!best || value < best.value) best = { value, other: neighbour.name };
+    }
+    if (best) {
+      record(
+        nozzle.componentId,
+        Sym.NEIGHBOUR_CENTRE_DISTANCE,
+        best.value,
+        `Chord between the centres of ${nozzle.name} and ${best.other} on the outside of their host, nominal`,
         true
       );
     }
@@ -643,7 +777,8 @@ export function deriveZones(
       const stated = component?.dimensions[symbol];
       if (stated === undefined || !Number.isFinite(stated)) continue;
       const delta = stated - value.value;
-      const tolerance = Math.max(1, 0.01 * value.value);
+      // A kind is the same or it is not: no tolerance.
+      const tolerance = value.unit === 'none' ? 0 : Math.max(1, 0.01 * value.value);
       // An upper bound is contradicted only by a statement that the support is further away.
       const contradicts = value.fillable ? Math.abs(delta) > tolerance : delta > tolerance;
       if (!contradicts) continue;
@@ -715,13 +850,22 @@ function radiusOf(d: Discontinuity): number {
  * outside surface, less each neck's extent along it — an ellipse for a neck that does not stand
  * normal to the wall, so the extent depends on the direction.
  */
-function clearSpacing(a: Discontinuity, partA: BuiltPart, b: Discontinuity, partB: BuiltPart): number {
+function centreChord(a: Discontinuity, b: Discontinuity): { along: number; round: number; centres: number } {
   const along = ((a.meridional[0] + a.meridional[1]) - (b.meridional[0] + b.meridional[1])) / 2;
   let angle = Math.abs((a.circumferential?.azimuth ?? 0) - (b.circumferential?.azimuth ?? 0)) % 360;
   if (angle > 180) angle = 360 - angle;
   const radius = Math.min(radiusOf(a), radiusOf(b));
   const round = 2 * radius * Math.sin((angle * Math.PI) / 360);
-  const centres = Math.hypot(along, round);
+  return { along, round, centres: Math.hypot(along, round) };
+}
+
+/** The chord between two openings' centres on the outside of their host. */
+function centreSpacing(a: Discontinuity, b: Discontinuity): number {
+  return centreChord(a, b).centres;
+}
+
+function clearSpacing(a: Discontinuity, partA: BuiltPart, b: Discontinuity, partB: BuiltPart): number {
+  const { along, round, centres } = centreChord(a, b);
   if (centres === 0) return 0;
   const extent = (part: BuiltPart) => {
     const neck = part.neck!;

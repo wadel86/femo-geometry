@@ -13,6 +13,11 @@ export interface DrawingOptions {
   readonly revision?: string;
   /** The date printed in the title block, ISO; today when absent. */
   readonly date?: string;
+  /**
+   * Each part's material, by component id, as the caller resolved it: the grade's designation and
+   * its density in kg/m³. The definition names no grade, so a sheet that needs one is told it.
+   */
+  readonly materials?: Readonly<Record<string, { readonly grade?: string; readonly density?: number }>>;
 }
 
 export class DrawingError extends Error {}
@@ -33,8 +38,39 @@ export const MARGIN = 10;
 export const RIGHT_COLUMN = 190;
 export const ROW = 7;
 export const TITLE_BLOCK = 56;
+/** The smallest notes box; {@link notesHeight} grows it to what the notes need. */
 export const NOTES = 34;
 export const TEXT = 3.5;
+const NOTE_LINE = 4.2;
+const MAX_NOTES = 6;
+
+/**
+ * The notes as the box prints them: numbered, at most six, each wrapped at a word and never cut —
+ * a note that loses its end can say the opposite of what it meant.
+ */
+export function noteLines(notes: readonly string[]): string[] {
+  const lines: string[] = [];
+  notes.slice(0, MAX_NOTES).forEach((n, i) => {
+    let current = '';
+    for (const word of `${i + 1}. ${n}`.split(' ')) {
+      if (current && (current + ' ' + word).length > 95) {
+        lines.push(current);
+        current = '   ' + word;
+      } else current = current ? current + ' ' + word : word;
+    }
+    lines.push(current);
+  });
+  return lines;
+}
+
+/**
+ * How tall the notes box above the title block must be for these notes: never less than
+ * {@link NOTES}, and tall enough that the last line clears the title block. A sheet measures its
+ * notes BEFORE laying anything out above them, since the box takes its height from them.
+ */
+export function notesHeight(notes: readonly string[]): number {
+  return Math.max(NOTES, 7 + noteLines(notes).length * NOTE_LINE);
+}
 
 export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -156,22 +192,10 @@ export class Page {
     );
   };
 
-  /** The notes, numbered, in the box above the title block; as many as fit. */
+  /** The notes, numbered, in a box {@link notesHeight} high whose top is at y. */
   notes(x: number, y: number, notes: readonly string[]) {
     this.text(x, y + 4, 'NOTES', { size: 3.2, bold: true });
-    // Wrapped at a word, never cut: a note that loses its end can say the opposite of what it meant.
-    let line = 0;
-    notes.slice(0, 6).forEach((n, i) => {
-      const words = `${i + 1}. ${n}`.split(' ');
-      let current = '';
-      for (const word of words) {
-        if (current && (current + ' ' + word).length > 95) {
-          this.text(x, y + 9 + line++ * 4.2, current, { size: 2.3 });
-          current = '   ' + word;
-        } else current = current ? current + ' ' + word : word;
-      }
-      this.text(x, y + 9 + line++ * 4.2, current, { size: 2.3 });
-    });
+    noteLines(notes).forEach((line, i) => this.text(x, y + 9 + i * NOTE_LINE, line, { size: 2.3 }));
   }
 
   /** The title block, RIGHT_COLUMN wide and TITLE_BLOCK high, its top left corner at (x, y). */

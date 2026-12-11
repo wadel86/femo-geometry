@@ -98,6 +98,15 @@ export interface Landmark {
   readonly centre?: Point2;
 }
 
+/**
+ * A plane face of the part's own solid, square to its axis at `z` in its own frame, and what it is:
+ * a tubesheet's shell-side and tube-side faces, which a mesher puts in two different chambers.
+ */
+export interface PlaneRole {
+  readonly z: number;
+  readonly role: string;
+}
+
 /** Where a mounted part stands on its host, in the host's frame. */
 export interface HostFrame extends Frame {
   /** Wall thickness along `axis`, from the outside surface inwards. */
@@ -203,6 +212,8 @@ export interface RunPart {
    */
   readonly outlet?: RunFrame;
   readonly landmarks: readonly Landmark[];
+  /** The plane faces of its own solid that have a name, in its own frame. */
+  readonly planes?: readonly PlaneRole[];
   readonly host?: HostSurface;
   /**
    * The wall's mid-surface meridian, in the part's frame (r, z), from its lower junction —
@@ -370,6 +381,12 @@ export interface MountedPart {
    * axis in the host's frame. The face there is named 'Skirt base', for a fixed support.
    */
   readonly standsAt?: number;
+  /**
+   * For a support resting on the ground ACROSS its host's axis — a saddle: the unit direction
+   * from the axis out through its base, and the base plane's distance along it, in the host's
+   * frame. The face there is named 'Saddle base', where a horizontal vessel is held.
+   */
+  readonly restsOn?: { readonly direction: Vec3; readonly distance: number };
   /** For a tube bundle: the pattern its tubes repeat, and where they end. */
   readonly bundle?: TubeBundle;
   /** For segmental baffles: where they stand and how they are cut. */
@@ -485,6 +502,11 @@ export interface MountedContext {
    * metal taken away). Undefined, both corners are sharp, as the catalogue nozzle always was.
    */
   readonly corner?: { readonly outside: number; readonly inside: number };
+  /**
+   * For a tube bundle: which of its host's ends, in the host's frame, a tubesheet is welded to —
+   * where its tubes start. Undefined for every other part.
+   */
+  readonly tubesheetEnds?: { readonly low: boolean; readonly high: boolean };
 }
 
 export type MountedBuilder = (component: ComponentDefinition, context: MountedContext) => MountedPart;

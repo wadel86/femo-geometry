@@ -97,10 +97,10 @@ export const saddleSupport: MountedBuilder = (component, context) => {
   // chord, the outer two at the horns, and a base plate. Every plate meets the next on a face,
   // none overlaps another, and the bearing plate follows the shell's own circle, so the saddle
   // needs nothing of a doubly curved surface. Its plates are the drawing's, read by no rule.
-  const stated = (symbol: string, label: string, assumed: number): number => {
+  const stated = (symbol: string, label: string, assumed: number, show: (value: number) => string = mm): number => {
     const value = optionalDimension(component, symbol);
     if (value !== undefined) return value;
-    notes.push(assumedNote(`${label} not stated — drawn ${mm(assumed)}`, symbol, mm(assumed)));
+    notes.push(assumedNote(`${label} not stated — drawn ${show(assumed)}`, symbol, show(assumed)));
     return assumed;
   };
   const contact = outside + (plate ?? 0);
@@ -112,7 +112,9 @@ export const saddleSupport: MountedBuilder = (component, context) => {
   const web = stated(Sym.SADDLE_WEB_THICKNESS, 'Saddle web thickness', 12);
   const rib = stated(Sym.SADDLE_RIB_THICKNESS, 'Saddle rib thickness', 12);
   const horn = outer * Math.sin(half);
-  const ribCount = Math.round(stated(Sym.SADDLE_RIB_COUNT, 'Saddle rib count', 2 + Math.floor((2 * horn) / 600)));
+  const ribCount = Math.round(
+    stated(Sym.SADDLE_RIB_COUNT, 'Saddle rib count', 2 + Math.floor((2 * horn) / 600), (n) => `${n} ribs`)
+  );
 
   // x runs from the axis out through the saddle: its base is the far side of the bottom of the shell.
   const base = outside + height;
@@ -211,6 +213,11 @@ export const saddleSupport: MountedBuilder = (component, context) => {
       axial: plateWidth,
       circumferentialDeg: plate === undefined ? theta : (theta * 13) / 12,
       thickness: plate ?? width,
+    },
+    // The underside of the base plate, out through the saddle at its azimuth.
+    restsOn: {
+      direction: [Math.cos(placement.azimuth * DEG), Math.sin(placement.azimuth * DEG), 0],
+      distance: base,
     },
     notes,
   };

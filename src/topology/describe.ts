@@ -302,9 +302,23 @@ export function describePart(
     let dimension: EntityDimension | undefined;
     let role: string | undefined;
 
-    if (face.surface === 'plane' && part.standsAt !== undefined && Math.abs(face.center[2] - part.standsAt) < epsilon) {
+    const named =
+      face.surface === 'plane' && solidIndex === 0
+        ? part.planes?.find((p) => Math.abs(face.center[2] - p.z) < epsilon && Math.hypot(face.center[0], face.center[1]) < epsilon)
+        : undefined;
+    if (named) {
+      // A plane the part names itself, on its axis: a tubesheet's shell-side or tube-side face.
+      role = named.role;
+    } else if (face.surface === 'plane' && part.standsAt !== undefined && Math.abs(face.center[2] - part.standsAt) < epsilon) {
       // The plane a skirt stands on: what a fixed support is applied to.
       role = 'Skirt base';
+    } else if (
+      face.surface === 'plane' &&
+      part.restsOn !== undefined &&
+      Math.abs(dot(face.center, part.restsOn.direction) - part.restsOn.distance) < epsilon
+    ) {
+      // The plane a saddle rests on, across the vessel's axis: where a horizontal vessel is held.
+      role = 'Saddle base';
     } else if (face.surface === 'cylinder' && smallest !== undefined) {
       dimension = { label: 'Diameter', value: 2 * smallest };
       const opening = part.openings.find(
@@ -318,7 +332,8 @@ export function describePart(
         role = `Slot, ${slotSide(part.landmarks, smallest, epsilon)} side`;
       } else {
         const landmark = part.landmarks.find((l) => Math.abs(l.diameter - 2 * smallest) < epsilon);
-        if (landmark) role = landmark.key.endsWith('outside') ? 'Outside surface' : 'Inside surface';
+        // A plate's rim is its edge, neither the vessel's inside nor its outside.
+        if (landmark) role = landmark.key.endsWith('outside') ? 'Outside surface' : landmark.key.endsWith('rim') ? 'Rim' : 'Inside surface';
       }
     } else if (
       face.surface === 'cone' &&

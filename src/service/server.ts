@@ -12,7 +12,7 @@
 //                  chamber the opening `chamber` leads into: its manifest (format 'manifest', the
 //                  default) or its STEP ('step'); 422 with the input to change when it cannot be
 //                  derived
-//   POST /drawing  {definition, title?, sheet?} → a drawing (image/svg+xml) on an ISO A sheet.
+//   POST /drawing  {definition, title?, sheet?, materials?} → a drawing (image/svg+xml) on an ISO A sheet.
 //                  sheet 'general_arrangement', the default: the elevation by hidden-line removal,
 //                  the orientation diagram, the dimensions, the nozzle schedule and the title
 //                  block. sheet 'nozzle_details': each nozzle cut through its own axis, hatched,
@@ -20,7 +20,14 @@
 //                  'shell_development': each rolled course and cone flat on its mean diameter,
 //                  its holes unrolled to their true shape, with a marking-out table. sheet
 //                  'head_details': each formed head's section and plan, as it is ordered, its
-//                  holes where they meet its mean surface, with a marking-out table. 422 'No drawing'
+//                  holes where they meet its mean surface, with a marking-out table. sheet
+//                  'tubesheet_layout': each drilling layout's face view, section and pattern
+//                  detail, with its drilling data. sheet 'parts_list': every part with its
+//                  material, wall, stock and mass, and the empty mass; `materials`
+//                  {componentId: {grade?, density? kg/m³}} names what the definition does not.
+//                  sheet 'support_details': each support design cut to show its profile — a
+//                  saddle across the vessel axis, a skirt, lug or leg through it — with its
+//                  overall sizes, its centre height and its stated sizes. 422 'No drawing'
 //                  where there is nothing to draw or it does not fit an A0 sheet
 //   POST /import   the STEP file itself, as the body → {revision, definition, frame, solids, read,
 //                  notRead}: the vessel read back from its solids' surfaces — the axis, the run,
@@ -47,8 +54,12 @@ import type { AssemblyDefinition } from '../definition.ts';
 import { applyConstructionDetails, withDetailNotes } from '../details/apply.ts';
 import { DrawingError, generalArrangement } from '../drawing/generalArrangement.ts';
 import { headDetails } from '../drawing/headDetails.ts';
+import { partsList } from '../drawing/partsList.ts';
+import type { DrawingOptions } from '../drawing/sheet.ts';
 import { nozzleDetails } from '../drawing/nozzleDetails.ts';
 import { shellDevelopment } from '../drawing/shellDevelopment.ts';
+import { supportDetails } from '../drawing/supportDetails.ts';
+import { tubesheetLayout } from '../drawing/tubesheetLayout.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
 import { ImportError, measuredInto, recogniseVessel } from '../import/recognise.ts';
 import { createBrepjsKernel } from '../kernel/brepjsKernel.ts';
@@ -66,7 +77,28 @@ const SHEETS: Record<string, typeof generalArrangement> = {
   nozzle_details: nozzleDetails,
   shell_development: shellDevelopment,
   head_details: headDetails,
+  tubesheet_layout: tubesheetLayout,
+  parts_list: partsList,
+  support_details: supportDetails,
 };
+
+/** `materials`, `{componentId: {grade?, density?}}`, checked: a density is kg/m³ and positive. */
+function materialsOf(value: unknown): DrawingOptions['materials'] {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BadRequest('"materials" maps a component id to {grade?, density?}');
+  }
+  const out: Record<string, { grade?: string; density?: number }> = {};
+  for (const [id, entry] of Object.entries(value)) {
+    const { grade, density } = (entry ?? {}) as { grade?: unknown; density?: unknown };
+    if (grade !== undefined && typeof grade !== 'string') throw new BadRequest(`"materials.${id}.grade" is a designation, a string`);
+    if (density !== undefined && !(typeof density === 'number' && Number.isFinite(density) && density > 0)) {
+      throw new BadRequest(`"materials.${id}.density" is kg/m³, a positive number`);
+    }
+    out[id] = { ...(grade !== undefined ? { grade } : {}), ...(density !== undefined ? { density } : {}) };
+  }
+  return out;
+}
 
 /**
  * Changes whenever the kernel would draw the same recipe differently: a hash of its own sources
@@ -168,8 +200,9 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   if (request.method === 'POST' && path === '/drawing') {
     const raw = await body(request);
     const { definition: declared } = parse(raw);
-    const { title, sheet = 'general_arrangement' } = JSON.parse(raw) as { title?: unknown; sheet?: unknown };
+    const { title, sheet = 'general_arrangement', materials } = JSON.parse(raw) as { title?: unknown; sheet?: unknown; materials?: unknown };
     if (title !== undefined && typeof title !== 'string') throw new BadRequest('"title" is the vessel\'s name, a string');
+    const checkedMaterials = materialsOf(materials);
     // Own keys only: "toString" is no sheet.
     const draw = typeof sheet === 'string' && Object.hasOwn(SHEETS, sheet) ? SHEETS[sheet] : undefined;
     if (draw === undefined) {
@@ -178,7 +211,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     const startedAt = performance.now();
     const { definition, details } = applyConstructionDetails(declared);
     const model = withDetailNotes(builder.build(definition), details);
-    const svg = draw(definition, model, kernel, { ...(title ? { title } : {}), revision });
+    const svg = draw(definition, model, kernel, { ...(title ? { title } : {}), revision, ...(checkedMaterials ? { materials: checkedMaterials } : {}) });
     response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': Buffer.byteLength(svg) });
     response.end(svg);
     console.log(`[geometry] ${path} ${sheet}, ${definition.components.length} components, ${(performance.now() - startedAt).toFixed(0)} ms`);
