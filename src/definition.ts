@@ -188,6 +188,13 @@ export const Sym = {
   DISCONTINUITY_DISTANCE: 'discontinuity_distance',
   /** CODAP C5.1's x: the same measure under its own symbol. */
   DISTANCE_TO_DISCONTINUITY: 'distance_to_discontinuity',
+  /**
+   * EN 13445-3 9.7.2's kind of that discontinuity, 1 to 7 in the engine's numbering: 1 a cylinder
+   * at a dished end, a cone's large end, a flat end or a flange; 2 at a cone's small end, a convex
+   * sphere or a cylinder on another axis; 3 at a bellows; 4 and 5 a cone at its large and small
+   * end; 6 a bolted spherical cover at its flange; 7 a hemispherical end at its junction.
+   */
+  DISCONTINUITY_KIND: 'discontinuity_kind',
   /** EN 13445-3 9.6's L_b: centre to centre with the neighbouring opening. */
   NEIGHBOUR_CENTRE_DISTANCE: 'neighbour_centre_distance',
   SUPPORT_TO_DISCONTINUITY: 'support_to_discontinuity',

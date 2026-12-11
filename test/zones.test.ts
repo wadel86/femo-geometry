@@ -289,3 +289,70 @@ test("a nozzle's w runs past a tapered course step to the next change of wall", 
   close(resolved.measured.N1.discontinuity_distance.value, tangent.meridional[0] - opening.meridional[1], 1e-9);
   assert.ok(resolved.measured.N1.discontinuity_distance.value > 1500);
 });
+
+test("w carries EN 13445-3 9.7.2's kind of the discontinuity: a cone's large and small ends, from either side", () => {
+  // A 1000 → 600 cone at 30°: 400 of slant, its large end below. Every nozzle's nearest change of
+  // wall is the cone's junction on its own side.
+  const small = { nozzle_inside_diameter: 50, nozzle_thickness: 5, nozzle_outward_projection: 150 };
+  const { resolved } = resolve({
+    components: [
+      part('S1', 'cylindrical_shell', { inside_diameter: 1000, thickness: 20, course_length: 1500 }, 0),
+      part('C', 'conical_shell', { inside_diameter: 1000, thickness: 20, half_apex_angle: 30, small_end_diameter: 600 }, 1),
+      part('S2', 'cylindrical_shell', { inside_diameter: 600, thickness: 20, course_length: 1500 }, 2),
+      { ...nozzle('N1'), hostId: 'S1' },
+      { ...nozzle('N2'), hostId: 'S2' },
+      part('N3', 'radial_nozzle', small, 0, 'C'),
+      part('N4', 'radial_nozzle', small, 0, 'C'),
+    ],
+    placements: { N1: shellSide(1200, 0), N2: shellSide(300, 0), N3: shellSide(80, 90), N4: shellSide(270, 270) },
+    reversed: [],
+  });
+  const kind = (id: string) => resolved.measured[id]?.discontinuity_kind;
+  // 9.7.2.1 a) and b): the cylinder below meets the cone's LARGE end, the one above its SMALL end.
+  assert.equal(kind('N1')?.value, 1);
+  assert.equal(kind('N2')?.value, 2);
+  // 9.7.2.2 a) and b): in the cone itself, near each end.
+  assert.equal(kind('N3')?.value, 4);
+  assert.equal(kind('N4')?.value, 5);
+  for (const id of ['N1', 'N2', 'N3', 'N4']) {
+    assert.equal(kind(id)?.unit, 'none');
+    assert.equal(kind(id)?.fillable, true);
+  }
+  assert.match(kind('N2')!.basis, /9\.7\.2\.1 b\).*small end/);
+  // Stated otherwise, a kind is contradicted outright: there is no tolerance on a kind.
+  const stated = resolve({
+    components: [
+      part('S1', 'cylindrical_shell', { inside_diameter: 1000, thickness: 20, course_length: 1500 }, 0),
+      part('C', 'conical_shell', { inside_diameter: 1000, thickness: 20, half_apex_angle: 30, small_end_diameter: 600 }, 1),
+      { ...nozzle('N1'), hostId: 'S1', dimensions: { ...nozzle('N1').dimensions, discontinuity_kind: 2 } },
+    ],
+    placements: { N1: shellSide(1200, 0) },
+    reversed: [],
+  });
+  assert.ok(stated.resolved.issues.some((i) => i.componentId === 'N1' && i.symbol === 'discontinuity_kind'));
+});
+
+test('a dished end gives kind 1 to the cylinder and 7 to a hemispherical end; an elliptical end has none', () => {
+  const { resolved } = resolve({
+    components: [
+      part('H1', 'hemispherical_head', { inside_diameter: 1000, thickness: 20 }, 0),
+      part('S', 'cylindrical_shell', { inside_diameter: 1000, thickness: 20, course_length: 1500 }, 1),
+      part('H2', 'ellipsoidal_head', { inside_diameter: 1000, head_height: 250, thickness: 20, straight_flange_length: 40 }, 2),
+      { ...nozzle('N1'), hostId: 'S' },
+      part('N2', 'radial_nozzle', { nozzle_inside_diameter: 100, nozzle_thickness: 10, nozzle_outward_projection: 200 }, 0, 'H1'),
+      part('N3', 'radial_nozzle', { nozzle_inside_diameter: 100, nozzle_thickness: 10, nozzle_outward_projection: 200 }, 0, 'H2'),
+    ],
+    placements: {
+      N1: shellSide(1300, 0),
+      N2: { anchor: 'head_normal', axialOffset: 300, azimuth: 0 },
+      N3: { anchor: 'head_normal', axialOffset: 300, azimuth: 0 },
+    },
+    reversed: [],
+  });
+  assert.equal(resolved.measured.N1.discontinuity_kind?.value, 1);
+  assert.equal(resolved.measured.N2.discontinuity_kind?.value, 7);
+  // 9.7.2.4 measures an opening in an elliptical end to a point on the end itself, not a junction:
+  // w is still reported, its kind is not one of the seven.
+  assert.ok(resolved.measured.N3.discontinuity_distance);
+  assert.equal(resolved.measured.N3.discontinuity_kind, undefined);
+});
