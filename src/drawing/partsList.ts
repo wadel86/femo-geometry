@@ -75,8 +75,12 @@ export function partsListOf(
 
   const rows = [...run, ...mounted].map((part, i): PartsListRow => {
     const component = components.get(part.componentId)!;
-    const repeats = part.solids.map((_, k) => 1 + (part.copies?.[k]?.length ?? 0));
-    const volume = part.solids.reduce((sum, solid, k) => sum + kernel.volume(solid) * repeats[k]!, 0);
+    // A bundle draws only its outer tubes past a few thousand: it weighs every tube on its pattern.
+    const repeats = part.solids.map((_, k) => (k === 0 && part.bundle ? part.bundle.count : 1 + (part.copies?.[k]?.length ?? 0)));
+    // A solid that only stands in for what an idealisation left out — a tubesheet's tube stubs,
+    // which are the bundle's tubes — is drawn on screen and weighs nothing here.
+    const standIns = new Set((part.idealisations ?? []).flatMap((i) => i.standIns ?? []));
+    const volume = part.solids.reduce((sum, solid, k) => (standIns.has(k) ? sum : sum + kernel.volume(solid) * repeats[k]!), 0);
     const material = options.materials?.[part.componentId];
     const stated = component.dimensions[Sym.MASS_DENSITY];
     const density =

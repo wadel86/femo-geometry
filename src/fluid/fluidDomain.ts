@@ -187,13 +187,29 @@ export interface InternalVolume {
 export function internalVolume(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel): InternalVolume {
   const undrawn = model.parts.find((p) => p.status !== 'drawn');
   if (undrawn) return { volume: null, chambers: 0, reason: `${undrawn.componentId} is not drawn` };
-  const porous = model.parts.find((p) => p.fluid?.role === 'porous');
-  if (porous) return { volume: null, chambers: 0, reason: `${porous.componentId} is drawn as an envelope, not as its tubes` };
+  const porous = model.parts.find((p) => p.fluid?.role === 'porous' && !p.fluid.contents);
+  if (porous) return { volume: null, chambers: 0, reason: `${porous.componentId} is drawn as an envelope and does not say what it holds` };
   const { wallsOf, caps } = wallsAndOpenings(definition, model, kernel, 0);
   const { pieces } = closedSpaces(kernel, [...[...wallsOf.values()].flat(), ...caps]);
   if (pieces.length === 0) return { volume: null, chambers: 0, reason: 'the walls close round no space' };
-  return { volume: pieces.reduce((sum, piece) => sum + kernel.volume(piece), 0), chambers: pieces.length, reason: null };
+  let volume = pieces.reduce((sum, piece) => sum + kernel.volume(piece), 0);
+  for (const part of model.parts) {
+    const role = part.fluid;
+    if (role?.role === 'porous' && role.contents) {
+      // The envelope is a prism: the share of it inside the vessel, times the share of its
+      // section the part occupies, is what the surrounding fluid does not fill.
+      const envelope = solidToAssembly(kernel, role.envelope, part.transform);
+      const within = pieces.reduce((sum, piece) => sum + (safeVolume(kernel, safeIntersect(kernel, piece, envelope)) ?? 0), 0);
+      volume += role.contents.enclosedVolume - (within * role.contents.occupiedArea) / role.contents.envelopeArea;
+    } else if (role?.role === 'baffle') {
+      // A baffle is no wall, so the spaces run through it: its plates take their own volume out.
+      volume -= part.solids.reduce((sum, solid, k) => sum + kernel.volume(solid) * (1 + (part.copies?.[k]?.length ?? 0)), 0);
+    }
+  }
+  return { volume, chambers: pieces.length, reason: null };
 }
+
+const safeVolume = (kernel: GeometryKernel, solid: Solid | null) => (solid ? kernel.volume(solid) : null);
 
 export function fluidDomain(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel, options: FluidDomainOptions): FluidDomain {
   const notes: string[] = [];

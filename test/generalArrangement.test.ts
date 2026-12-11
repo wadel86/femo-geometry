@@ -3,6 +3,7 @@
 // the modeller is a vessel modeller and dimensioned drawings are its next step). Generic
 // dimensions, not any real vessel's.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { AssemblyBuilder } from '../src/assembly/buildAssembly.ts';
 import type { AssemblyDefinition, ComponentDefinition } from '../src/definition.ts';
@@ -140,6 +141,18 @@ test('the masses follow the design data: empty from the parts list, full of wate
   assert.equal(partial[partial.indexOf('Mass full of water') + 1], 'not given: the empty mass is incomplete');
 
   assert.ok(!texts(generalArrangement(vertical, model, kernel, { title: 'Test vessel' })).includes('Empty mass'));
+  assert.ok(!words.some((w) => w.includes('as drawn:')), 'nothing idealised, no note');
+});
+
+test('an exchanger is filled tubes and all, and the parts drawn as idealisations are named under the masses', () => {
+  const exchanger: AssemblyDefinition = JSON.parse(readFileSync(new URL('./fixtures/generic/fixed-exchanger-on-saddles.json', import.meta.url), 'utf8'));
+  const materials = Object.fromEntries(exchanger.components.map((c) => [c.id, { grade: 'Test steel', density: 7850 }]));
+  const svg = generalArrangement(exchanger, new AssemblyBuilder(kernel).build(exchanger), kernel, { title: 'Test exchanger', materials });
+  const words = texts(svg);
+  assert.match(words[words.indexOf('Internal volume') + 1]!, /^1\.04\d m³$/);
+  assert.match(words[words.indexOf('Mass full of water') + 1]!, /^\d+ kg$/);
+  // The note may wrap: read it from the whole sheet's text.
+  assert.match(words.join(' '), /Masses and volume are of the parts as drawn: Front tubesheet, Rear tubesheet/);
 });
 
 test('nothing built, nothing drawn: refused rather than an empty sheet', () => {

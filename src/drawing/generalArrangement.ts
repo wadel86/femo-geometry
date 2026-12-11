@@ -31,6 +31,7 @@ import {
   ROW,
   SCALES,
   SHEETS,
+  tagOf,
   TITLE_BLOCK,
   unit,
   type DrawingOptions,
@@ -155,12 +156,14 @@ export function generalArrangement(
   const extentU = u1 - u0;
   const extentV = v1 - v0;
   const scheduleRows = placed.length + 1;
+  const weights = weightRows(definition, model, kernel, options);
   const generatedNotes = [
     'Dimensions in mm. Elevations measured from the datum ' + datumName + '.',
     // From +X towards +Y is anticlockwise seen from above and clockwise seen from the datum end.
     `Orientation: 0° along +X, angles ${horizontal ? 'clockwise looking from the datum end' : 'anticlockwise looking down'}.`,
     'Generated from the vessel definition: not for construction until checked and approved.',
     ...notes,
+    ...(weights.note ? [weights.note] : []),
     ...model.parts.filter((p) => p.status !== 'drawn').map((p) => `${p.name}: not drawn — ${p.message ?? p.status}`),
   ];
   const notesH = notesHeight(generatedNotes);
@@ -168,7 +171,7 @@ export function generalArrangement(
   // then the vessel's masses where any part has a density.
   const designData = [
     ...(options.designData ?? []).filter((d) => d.label.trim() !== '' && d.value.trim() !== ''),
-    ...weightRows(definition, model, kernel, options),
+    ...weights.rows,
   ];
   const designH = designData.length > 0 ? 8 + designData.length * ROW : 0;
   const choose = () => {
@@ -489,10 +492,22 @@ const WATER = 1000;
  * chamber's exact volume at 1000 kg/m³. No row at all where no part has a density — the parts list
  * says which want one. A mass that is short of a part is a lower bound, the unsafe direction for a
  * lift, so it says so; the full mass is then not given, nor where the volume cannot be known.
+ * A part drawn as an idealisation of itself — a tubesheet undrilled — weighs and holds what is
+ * drawn, so the note names every such part whenever a mass is printed.
  */
-function weightRows(definition: AssemblyDefinition, model: AssemblyModel, kernel: GeometryKernel, options: DrawingOptions) {
+function weightRows(
+  definition: AssemblyDefinition,
+  model: AssemblyModel,
+  kernel: GeometryKernel,
+  options: DrawingOptions
+): { rows: { label: string; value: string }[]; note: string | null } {
   const empty = partsListOf(definition, model, kernel, options);
-  if (empty.total <= 0) return [];
+  if (empty.total <= 0) return { rows: [], note: null };
+  const idealised = drawnParts(model).filter((p) => (p.idealisations ?? []).length > 0).map((p) => tagOf(p.name) ?? p.name);
+  const note =
+    idealised.length > 0
+      ? `Masses and volume are of the parts as drawn: ${idealised.join(', ')} ${idealised.length === 1 ? 'is' : 'are'} drawn as an idealisation of ${idealised.length === 1 ? 'itself' : 'themselves'} (see the parts list).`
+      : null;
   const missing = empty.rows.filter((r) => r.mass === null).length;
   const rows = [
     {
@@ -510,7 +525,7 @@ function weightRows(definition: AssemblyDefinition, model: AssemblyModel, kernel
         ? `not given: ${inside.reason}`
         : `${fmt(empty.total + (inside.volume / 1e9) * WATER)} kg`,
   });
-  return rows;
+  return { rows, note };
 }
 
 function fromMesh(

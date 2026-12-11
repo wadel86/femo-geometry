@@ -362,6 +362,13 @@ export const tubeBundle: MountedBuilder = (component, context) => {
       axis: [0, 0, 1],
       subZones,
       bypass: { name: 'bypass', solid: kernel.tube(axisFrame, 0, bore, span[0], span[1]) },
+      // Every tube on the pattern, drawn or not: each takes its outside diameter out of the shell
+      // side and holds its bore of the tube side, over the bundle's length.
+      contents: {
+        envelopeArea: Math.PI * (limit + tube / 2) ** 2,
+        occupiedArea: pattern.length * Math.PI * (tube / 2) ** 2,
+        enclosedVolume: pattern.length * Math.PI * (tube / 2 - wall) ** 2 * (span[1] - span[0]),
+      },
     },
     notes,
   };

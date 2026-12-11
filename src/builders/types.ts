@@ -300,6 +300,14 @@ export type FluidIdealisation =
        */
       readonly subZones?: readonly { readonly name: string; readonly type: 'fluid' | 'porous'; readonly solid: Solid }[];
       readonly bypass?: { readonly name: string; readonly solid: Solid };
+      /**
+       * What the envelope holds, for a volume of the whole vessel: the cross-section, mm², of the
+       * envelope and of what the part puts inside it (a bundle's tubes, walls and bores, which
+       * the surrounding fluid does not fill), and the volume, mm³, of fluid held in passages of
+       * the part's own (the tubes' bores). Absent, the part cannot be filled and no such volume
+       * is given.
+       */
+      readonly contents?: { readonly envelopeArea: number; readonly occupiedArea: number; readonly enclosedVolume: number };
     }
   | {
       readonly role: 'baffle';

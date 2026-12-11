@@ -1,6 +1,7 @@
 // The parts list: the run up the axis then what is mounted on it, masses from exact volumes, and an
 // empty mass that says when it is only a lower bound. Generic dimensions.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { AssemblyBuilder } from '../src/assembly/buildAssembly.ts';
 import type { AssemblyDefinition } from '../src/definition.ts';
@@ -87,6 +88,39 @@ test('the notes box grows with its notes, so the last note never runs into the t
   for (const note of notes) assert.ok(note.y < titleTop - 1, `"${note.text}" at y ${note.y} is inside the title block at ${titleTop}`);
   // And the box's own top rule is drawn above the heading.
   assert.ok(svg.includes(`y1="${(heading.y - 4).toFixed(2)}"`), 'the notes box is ruled at its own top');
+});
+
+test("a tubesheet's stubs weigh nothing, and a bundle weighs every tube on its pattern, drawn or not", () => {
+  const exchanger: AssemblyDefinition = JSON.parse(readFileSync(new URL('./fixtures/generic/fixed-exchanger.json', import.meta.url), 'utf8'));
+  const steel = { grade: 'Test steel', density: 8000 };
+  const everything = (definition: AssemblyDefinition) => Object.fromEntries(definition.components.map((c) => [c.id, steel]));
+  const row = (list: ReturnType<typeof partsListOf>, id: string) => list.rows.find((r) => r.componentId === id)!;
+  const annulus = (od: number, wall: number) => Math.PI * ((od / 2) ** 2 - (od / 2 - wall) ** 2);
+
+  const list = partsListOf(exchanger, build(exchanger), kernel, { materials: everything(exchanger) });
+  // The plate alone, undrilled: its stubs are the bundle's tubes and are weighed with it.
+  close(row(list, 'T1').volume, Math.PI * 360 ** 2 * 50, 1e-3 * Math.PI * 360 ** 2 * 50);
+  const bundle = build(exchanger).parts.find((p) => p.componentId === 'B')!.bundle!;
+  close(row(list, 'B').volume, bundle.count * annulus(19.05, 1.65) * 3000, 1e-6 * bundle.count * annulus(19.05, 1.65) * 3000);
+  assert.equal(row(list, 'B').quantity, bundle.count);
+
+  // Wider, with finer tubes: past three thousand, only the outer tubes are drawn, and all are weighed.
+  const wide = (c: AssemblyDefinition['components'][number]) => {
+    const d = { ...c.dimensions };
+    for (const key of ['inside_diameter', 'shell_inside_diameter', 'channel_inside_diameter']) if (key in d) d[key] = 1200;
+    if ('flange_outside_diameter' in d) d.flange_outside_diameter = 1320;
+    if ('head_height' in d) d.head_height = 300;
+    for (const [key, value] of Object.entries({ tube_pitch: 19, tube_outside_diameter: 15, tube_thickness: 1, tube_limit_radius: 570 })) if (key in d) d[key] = value;
+    return { ...c, dimensions: d };
+  };
+  const big: AssemblyDefinition = { ...exchanger, components: exchanger.components.filter((c) => ['HF', 'CF', 'T1', 'S', 'T2', 'CR', 'HR', 'B'].includes(c.id)).map(wide) };
+  const model = build(big);
+  const tubes = model.parts.find((p) => p.componentId === 'B')!;
+  const drawn = 1 + (tubes.copies?.[0]?.length ?? 0);
+  assert.ok(tubes.bundle!.count > 3000 && drawn < tubes.bundle!.count, `${drawn} of ${tubes.bundle!.count} tubes drawn`);
+  const bigList = partsListOf(big, model, kernel, { materials: everything(big) });
+  assert.equal(row(bigList, 'B').quantity, tubes.bundle!.count);
+  close(row(bigList, 'B').volume, tubes.bundle!.count * annulus(15, 1) * 3000, 1e-6 * tubes.bundle!.count * annulus(15, 1) * 3000);
 });
 
 test('a vessel with nothing built has no parts list', () => {

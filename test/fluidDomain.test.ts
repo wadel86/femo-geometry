@@ -206,7 +206,7 @@ test('a plain vessel is one zone of free fluid, and a part that is not an openin
   assert.throws(() => domainOf(definition, 'S'), (error: unknown) => error instanceof FluidDomainError && /not an opening/.test(error.message));
 });
 
-test('the internal volume adds every closed space with no opening to name, and refuses a bundle drawn as an envelope', () => {
+test('the internal volume adds every closed space with no opening to name, a bundle by what it says it holds', () => {
   const generic = (name: string): AssemblyDefinition => JSON.parse(readFileSync(new URL(`./fixtures/generic/${name}.json`, import.meta.url), 'utf8'));
   // A drum with no nozzle at all, which no chamber can be asked for by: the course and two 2:1 heads with their flanges.
   const drum = generic('drum-on-saddles');
@@ -214,9 +214,30 @@ test('the internal volume adds every closed space with no opening to name, and r
   close(inside.volume!, Math.PI * 600 ** 2 * (4000 + 2 * 40) + 2 * ((2 / 3) * Math.PI * 600 ** 2 * 300), 1e-5);
   assert.equal(inside.chambers, 1);
   assert.equal(inside.reason, null);
-  // The exchanger's bundle stands in for its tubes: the water among and inside them is not modelled.
+  // The exchanger, by hand: the shell less every tube's outside, plus every tube's bore; two
+  // channels and two 2:1 heads with their flanges; less the baffles and the pass partition, plus
+  // the nozzles' bores out to their ends — all but the bores' curved inner ends, about 0.1 litre.
   const exchanger = generic('fixed-exchanger-on-saddles');
-  const refused = internalVolume(exchanger, new AssemblyBuilder(kernel).build(exchanger), kernel);
+  const model = new AssemblyBuilder(kernel).build(exchanger);
+  const tubes = model.parts.find((p) => p.componentId === 'B')!.bundle!.count;
+  const volumeOf = (id: string) => {
+    const p = model.parts.find((q) => q.componentId === id)!;
+    return p.solids.reduce((sum, solid, k) => sum + kernel.volume(solid) * (1 + (p.copies?.[k]?.length ?? 0)), 0);
+  };
+  const disc = (d: number) => (Math.PI * d ** 2) / 4;
+  const end = disc(600) * (400 + 40) + (2 / 3) * Math.PI * 300 ** 2 * 150;
+  const hand =
+    disc(600) * 3000 - tubes * disc(19.05) * 3000 + tubes * disc(19.05 - 3.3) * 3000 + 2 * end - volumeOf('F') - volumeOf('P') + 2 * disc(154) * 210;
+  const filled = internalVolume(exchanger, model, kernel);
+  close(filled.volume!, hand, 2e-4);
+  assert.equal(filled.chambers, 3, 'the shell side and the two channels');
+
+  // A bundle that does not say what it holds leaves the volume unknown, and says so.
+  const silent = {
+    ...model,
+    parts: model.parts.map((p) => (p.fluid?.role === 'porous' ? { ...p, fluid: { ...p.fluid, contents: undefined } } : p)),
+  };
+  const refused = internalVolume(exchanger, silent, kernel);
   assert.equal(refused.volume, null);
-  assert.match(refused.reason!, /^B is drawn as an envelope/);
+  assert.match(refused.reason!, /^B is drawn as an envelope and does not say what it holds/);
 });
