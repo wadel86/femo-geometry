@@ -252,6 +252,12 @@ function sqrtRt(port: Pick<Port, 'surface' | 'thickness'>, fallback: number): nu
   return Math.sqrt(radius * port.thickness);
 }
 
+/** The run's expansion elements: bellows of §4.19 and §4.18.12's flanged-and-flued joint. */
+const EXPANSION_ELEMENTS: ReadonlySet<string> = new Set<string>([
+  Kind.U_SHAPED_BELLOWS_AS_FORMED, Kind.U_SHAPED_BELLOWS_ANNEALED, Kind.U_SHAPED_REINFORCED_BELLOWS_AS_FORMED,
+  Kind.U_SHAPED_REINFORCED_BELLOWS_ANNEALED, Kind.TOROIDAL_BELLOWS, Kind.FLANGED_AND_FLUED_EXPANSION_JOINT,
+]);
+
 const azimuthOf = (p: Vec3): number => (Math.atan2(p[1], p[0]) * 180) / Math.PI;
 
 /** Derives the discontinuities of a built assembly, how close they are, and what it measures. */
@@ -284,6 +290,11 @@ export function deriveZones(
       causes.push('curvature');
     }
     if (Math.abs(below.thickness - above.thickness) > 1e-6) causes.push('thickness');
+    // An expansion element ends in plain cylinders, so nothing differs at its welds: it is a
+    // discontinuity for what it is, the stiffness of the run changing there.
+    if ([below, above].some((p) => EXPANSION_ELEMENTS.has(parts.get(p.componentId)?.kind ?? ''))) {
+      causes.push('flexible element');
+    }
     const s = path.end(below.componentId, below.key === 'upper' ? 'upper' : 'lower');
     if (s === undefined) continue;
     const belowPart = parts.get(below.componentId);
@@ -639,6 +650,12 @@ export function deriveZones(
         return undefined;
       }
       if (BELLOWS.has(meets.kind)) return { kind: 3, clause: '9.7.2.1 c)', what: 'a cylinder at an expansion bellows' };
+      // Not a bellows: thick plate formed into a torus and an annular plate, which carries a
+      // discontinuity moment as a cone's small end does. So the most demanding group, never none:
+      // no kind would skip 9.7 for the opening altogether (TRESCA DBR, 2026-12-11).
+      if (meets.kind === Kind.FLANGED_AND_FLUED_EXPANSION_JOINT) {
+        return { kind: 2, clause: '9.7.2.1 b)', what: 'a cylinder at a flanged-and-flued expansion joint, read with the moment-carrying junctions' };
+      }
       // Two cylinders: a discontinuity only where the axis turns. One axis is a thickness step.
       if (meets.kind === Kind.CYLINDRICAL_SHELL && at.causes.includes('slope')) {
         return { kind: 2, clause: '9.7.2.1 b)', what: 'a cylinder at another cylinder on a different axis' };

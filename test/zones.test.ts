@@ -356,3 +356,30 @@ test('a dished end gives kind 1 to the cylinder and 7 to a hemispherical end; an
   assert.ok(resolved.measured.N3.discontinuity_distance);
   assert.equal(resolved.measured.N3.discontinuity_kind, undefined);
 });
+
+test('an expansion element is a discontinuity for what it is: kind 2 beside a flanged-and-flued joint, 3 beside a bellows', () => {
+  // Both end in plain cylinders matching the courses, so nothing differs at their welds; the
+  // flanged-and-flued joint carries a moment as a bellows does not, so it takes the full clearance.
+  const run = (id: string, kind: string, dimensions: Record<string, number>) =>
+    resolve({
+      components: [
+        part('S1', 'cylindrical_shell', { inside_diameter: 1000, thickness: 12, course_length: 1500 }, 0),
+        part(id, kind, dimensions, 1),
+        part('S2', 'cylindrical_shell', { inside_diameter: 1000, thickness: 12, course_length: 1500 }, 2),
+        { ...nozzle('N1'), hostId: 'S1' },
+      ],
+      placements: { N1: shellSide(1200, 0) },
+      reversed: [],
+    }).resolved;
+
+  const joint = run('J', 'flanged_and_flued_expansion_joint', { inside_diameter: 1000, thickness: 12 });
+  assert.equal(joint.measured.N1.discontinuity_kind?.value, 2);
+  assert.match(joint.measured.N1.discontinuity_kind!.basis, /9\.7\.2\.1 b\).*flanged-and-flued.*flexible element/);
+  assert.ok(joint.measured.N1.discontinuity_distance.value > 0);
+
+  const bellows = run('B', 'u_shaped_bellows_as_formed', {
+    bellows_inside_diameter: 1000, thickness: 1.2, ply_count: 2, convolution_height: 60, convolution_pitch: 50,
+    convolution_count: 6, end_tangent_length: 30,
+  });
+  assert.equal(bellows.measured.N1.discontinuity_kind?.value, 3);
+});
