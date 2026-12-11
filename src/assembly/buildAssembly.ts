@@ -15,6 +15,7 @@ import {
   NotDrawnError,
   RUN_KINDS_THAT_CLOSE,
   Sym,
+  TUBESHEET_KINDS,
   note,
   scope,
   type AssemblyDefinition,
@@ -40,6 +41,7 @@ import type {
   Idealisation,
   Junction,
   Landmark,
+  PlaneRole,
   Mat3,
   MountedPart,
   Neck,
@@ -107,6 +109,8 @@ export interface BuiltPart {
   /** Repeats of the solids, parallel to them. */
   readonly copies?: Copies;
   readonly landmarks: readonly Landmark[];
+  /** The plane faces of its first solid that have a name, in its frame. */
+  readonly planes?: readonly PlaneRole[];
   /** The openings cut into this part. */
   readonly openings: readonly Opening[];
   /** For a mounted part: where it stands on its host, in the host's frame. */
@@ -479,6 +483,9 @@ export class AssemblyBuilder {
       }
 
       const tangentLines = tangentLinesOf(component.hostId, host.part, host.transform, run, runParts);
+      // Only a bundle reads it, and only a bundle's key carries it: every other part keeps its own.
+      const tubesheetEnds =
+        component.kind === Kind.TUBE_BUNDLE ? tubesheetEndsOf(component.hostId, host.transform, run) : undefined;
       const stated = definition.placements[component.id];
       let placement = stated ?? this.defaultPlacement(host.part.host, unplacedOnHost, component, tangentLines);
       const hostSurface = host.part.host;
@@ -499,6 +506,7 @@ export class AssemblyBuilder {
           tangentLines,
           // A sharp corner keeps the key it always had.
           ...(corner ? { corner } : {}),
+          ...(tubesheetEnds ? { tubesheetEnds } : {}),
         });
         const part = this.remember(this.mountedCache, key, () =>
           builder(component, {
@@ -507,6 +515,7 @@ export class AssemblyBuilder {
             hostSurface,
             placement: at,
             tangentLines,
+            ...(tubesheetEnds ? { tubesheetEnds } : {}),
             hostSolid: host.part.solid,
             thickenedHost: host.thicken,
             ...(corner ? { corner } : {}),
@@ -682,6 +691,7 @@ export class AssemblyBuilder {
         ],
         copies: entry.part.copies,
         landmarks: nameJunctions(component, entry.part.landmarks, entry.transform, run[index - 1], run[index + 1]),
+        ...(entry.part.planes ? { planes: entry.part.planes } : {}),
         openings: openings.map((o) => o.opening),
         hostOffsetRange: entry.part.host?.offsetRange,
         hostAnchor: entry.part.host?.anchor,
@@ -889,6 +899,23 @@ function tangentLinesOf(
   const atHigh = transform.flipped ? run[index - 1] : run[index + 1];
   const flange = (c: ComponentDefinition | undefined) => (c ? runParts.get(c.id)?.part.tangentLine ?? 0 : 0);
   return [low - flange(atLow), high + flange(atHigh)];
+}
+
+/**
+ * Which ends of a course a tubesheet is welded to, in the course's own frame: where a bundle on
+ * it starts. A course turned over meets the part above it at its own low end.
+ */
+function tubesheetEndsOf(
+  hostId: string,
+  transform: PartTransform,
+  run: readonly ComponentDefinition[]
+): { readonly low: boolean; readonly high: boolean } {
+  const index = run.findIndex((c) => c.id === hostId);
+  if (index < 0) return { low: false, high: false };
+  const atLow = transform.flipped ? run[index + 1] : run[index - 1];
+  const atHigh = transform.flipped ? run[index - 1] : run[index + 1];
+  const sheet = (c: ComponentDefinition | undefined) => c !== undefined && TUBESHEET_KINDS.has(c.kind);
+  return { low: sheet(atLow), high: sheet(atHigh) };
 }
 
 /** The opening a part presents: its inside diameter, or a flange's bore. */

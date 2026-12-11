@@ -97,3 +97,39 @@ test('a saddle names the plane it rests on, where a horizontal vessel is held', 
   // Nothing on the drum is an idealisation, so it is ready for analysis as it stands.
   assert.deepEqual(analyse(load('drum-on-saddles')).refusals, []);
 });
+
+const EXCHANGERS = ['fixed-exchanger-accepted', 'fixed-exchanger', 'fixed-exchanger-on-saddles', 'u-tube-exchanger-accepted'];
+
+test("every tubesheet turns its shell side to the shell, and names both its faces", () => {
+  for (const name of EXCHANGERS) {
+    const definition = load(name);
+    const model = new AssemblyBuilder(kernel).build(definition);
+    const resolved = resolveGeometry(definition, model, kernel, { mode: 'display' });
+    for (const plate of resolved.parts.filter((p) => p.kind.endsWith('_tubesheet'))) {
+      // The plate's `lower` port is its shell side: welded to the shell course, never a channel.
+      const shellSide = resolved.joints.find((j) => j.kind === 'butt_weld' && j.ports.includes(`lower@${plate.componentId}`));
+      assert.ok(shellSide?.ports.some((p) => p.endsWith('@S')), `${name} ${plate.componentId}: ${shellSide?.id}`);
+      const roles = plate.faces.map((f) => f.role);
+      for (const role of ['Tubesheet face, shell side', 'Tubesheet face, tube side', 'Rim']) {
+        assert.equal(roles.filter((r) => r === role).length, 1, `${name} ${plate.componentId} ${role}`);
+      }
+      assert.ok(!roles.includes('Inside surface'), `${name} ${plate.componentId}: its rim is not the vessel's inside`);
+    }
+  }
+});
+
+test('a bundle ends in every tubesheet of its exchanger, wherever the run lists it', () => {
+  for (const name of EXCHANGERS) {
+    const definition = load(name);
+    const model = new AssemblyBuilder(kernel).build(definition);
+    const resolved = resolveGeometry(definition, model, kernel, { mode: 'display' });
+    const plates = definition.components.filter((c) => c.kind.endsWith('_tubesheet')).map((c) => c.id).sort();
+    const joined = resolved.joints
+      .filter((j) => j.kind === 'tube_to_tubesheet')
+      .map((j) => j.ports.find((p) => p.startsWith('tube-holes:'))!.split('@')[1])
+      .sort();
+    // The U-tube plate is below its shell in the run and its tubes are shorter than the shell: they
+    // stand from that plate, not from the shell head's end.
+    assert.deepEqual(joined, plates, name);
+  }
+});

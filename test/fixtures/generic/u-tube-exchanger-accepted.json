@@ -168,7 +168,9 @@
       "azimuth": 180
     }
   },
-  "reversed": [],
+  "reversed": [
+    "T1"
+  ],
   "acceptedIdealisations": {
     "T1": [
       "equivalent_solid_plate"

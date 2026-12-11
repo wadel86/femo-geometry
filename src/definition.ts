@@ -770,6 +770,15 @@ export interface JointParameters {
 
 export type AlignmentDatum = 'inside_flush' | 'outside_flush' | 'mid_wall';
 
+/** §4.18's tubesheets: the plates a tube bundle's tubes end in. */
+export const TUBESHEET_KINDS: ReadonlySet<string> = new Set([
+  Kind.U_TUBE_TUBESHEET,
+  Kind.FIXED_TUBESHEET,
+  Kind.FLOATING_TUBESHEET_IMMERSED,
+  Kind.FLOATING_TUBESHEET_EXTERNALLY_SEALED,
+  Kind.FLOATING_TUBESHEET_INTERNALLY_SEALED,
+]);
+
 /** Parts of the run that close it: drawn turned over when they close its bottom. */
 export const RUN_KINDS_THAT_CLOSE: ReadonlySet<string> = new Set([
   Kind.HEMISPHERICAL_HEAD,
