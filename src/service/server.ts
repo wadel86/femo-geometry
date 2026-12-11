@@ -27,7 +27,9 @@
 //                  {componentId: {grade?, density? kg/m³}} names what the definition does not.
 //                  sheet 'support_details': each support design cut to show its profile — a
 //                  saddle across the vessel axis, a skirt, lug or leg through it — with its
-//                  overall sizes, its centre height and its stated sizes. 422 'No drawing'
+//                  overall sizes, its centre height and its stated sizes. sheet 'weld_map':
+//                  every welded joint ballooned on a section through the axis, and scheduled
+//                  with its ASME VIII-2 §4.2.2 category. 422 'No drawing'
 //                  where there is nothing to draw or it does not fit an A0 sheet
 //   POST /import   the STEP file itself, as the body → {revision, definition, frame, solids, read,
 //                  notRead}: the vessel read back from its solids' surfaces — the axis, the run,
@@ -59,6 +61,7 @@ import type { DrawingOptions } from '../drawing/sheet.ts';
 import { nozzleDetails } from '../drawing/nozzleDetails.ts';
 import { shellDevelopment } from '../drawing/shellDevelopment.ts';
 import { supportDetails } from '../drawing/supportDetails.ts';
+import { weldMap } from '../drawing/weldMap.ts';
 import { tubesheetLayout } from '../drawing/tubesheetLayout.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
 import { ImportError, measuredInto, recogniseVessel } from '../import/recognise.ts';
@@ -80,6 +83,7 @@ const SHEETS: Record<string, typeof generalArrangement> = {
   tubesheet_layout: tubesheetLayout,
   parts_list: partsList,
   support_details: supportDetails,
+  weld_map: weldMap,
 };
 
 /** `materials`, `{componentId: {grade?, density?}}`, checked: a density is kg/m³ and positive. */
