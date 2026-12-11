@@ -90,8 +90,6 @@ const JACKETS = new Set<string>([Kind.HALF_PIPE_JACKET, Kind.JACKET_CLOSURE]);
 /** Courses rolled from plate, each with one longitudinal seam. */
 const ROLLED = new Set<string>([Kind.CYLINDRICAL_SHELL, Kind.CONICAL_SHELL]);
 
-const componentOf = (portId: string) => portId.slice(portId.indexOf('@') + 1);
-
 /** The schedule itself, without the sheet: the run's joints up the axis, then the seams, then what is mounted. */
 export function weldMapOf(definition: AssemblyDefinition, model: AssemblyModel): WeldMap {
   const parts = new Map(drawnParts(model).map((p) => [p.componentId, p]));
@@ -113,7 +111,7 @@ export function weldMapOf(definition: AssemblyDefinition, model: AssemblyModel):
     }
     const [a, b] = joint.ports.map((id) => portById.get(id)) as [Port | undefined, Port | undefined];
     if (!a || !b) continue;
-    const [pa, pb] = [parts.get(componentOf(a.id)), parts.get(componentOf(b.id))];
+    const [pa, pb] = [parts.get(a.componentId), parts.get(b.componentId)];
     if (!pa || !pb) continue;
     const row = { between: [label(pa.componentId), label(pb.componentId)] as const, weld: weldOf(joint), multiplicity: joint.multiplicity ?? 1 };
     if (joint.sourceRule === 'run adjacency') {

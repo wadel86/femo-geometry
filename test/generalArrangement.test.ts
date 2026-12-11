@@ -95,6 +95,26 @@ test('a vessel on saddles lies down: its top is the side away from the saddles, 
   assert.ok(words.includes('ORIENTATION, LOOKING FROM THE DATUM END  1:' + words.find((w) => w.startsWith('ORIENTATION'))!.split('1:')[1]));
 });
 
+test('design data, worded by the caller, is a table under the nozzle schedule; none, no table', () => {
+  const model = new AssemblyBuilder(kernel).build(vertical);
+  const designData = [
+    { label: 'Design pressure', value: '1.6 MPa' },
+    { label: 'Design temperature', value: '250 °C' },
+    { label: 'Corrosion allowance', value: '3 mm' },
+    { label: 'Blank', value: ' ' },
+  ];
+  const svg = generalArrangement(vertical, model, kernel, { title: 'Test vessel', designData });
+  const words = texts(svg);
+  const heading = words.indexOf('DESIGN DATA');
+  assert.ok(heading > words.indexOf('NOZZLE SCHEDULE'), 'below the nozzle schedule');
+  assert.deepEqual(words.slice(heading + 1, heading + 7), ['Design pressure', '1.6 MPa', 'Design temperature', '250 °C', 'Corrosion allowance', '3 mm']);
+  assert.ok(!words.includes('Blank'), 'a row with nothing to say is left out');
+  // Its rows sit above the notes, which sit above the title block: nothing overlaps.
+  const yOf = (word: string) => Number(svg.match(new RegExp(`<text[^>]*y="([\\d.]+)"[^>]*>${word}</text>`))![1]);
+  assert.ok(yOf('3 mm') < yOf('NOTES'), 'the table ends before the notes begin');
+  assert.ok(!texts(generalArrangement(vertical, model, kernel, { title: 'Test vessel' })).includes('DESIGN DATA'));
+});
+
 test('nothing built, nothing drawn: refused rather than an empty sheet', () => {
   const definition: AssemblyDefinition = {
     components: [part('S', 'cylindrical_shell', { inside_diameter: D, thickness: -1, course_length: COURSE }, 0)],
