@@ -869,6 +869,12 @@ export const linearSupportMember: MountedBuilder = (component, context) => {
  * — so the backend's kind carries neither, and both are assumed and said when not stated. Without
  * `d_4` the placement's offset is the leg's distance from the axis and the set is one leg, which
  * is how a leg on a head was described before the set was.
+ *
+ * `leg_pad_diameter` (`d_3`) puts a reinforcing pad under each leg: the head's own outside,
+ * `pad_thickness` proud of it, over a circle d_3 across seen along the axis, the leg standing on
+ * it. `leg_inclination` (β) swings each leg's foot outwards about the point where its axis meets
+ * the head, so the set still meets the head on d_4; `leg_length` is measured along the leg, and the
+ * base plate stays level, the pipe cut to it.
  */
 function legsOnHead(component: ComponentDefinition, context: MountedContext): MountedPart {
   const { kernel, hostSurface, host, placement } = context;
@@ -894,36 +900,100 @@ function legsOnHead(component: ComponentDefinition, context: MountedContext): Mo
   if (!context.hostSolid) {
     throw new NotDrawnError(component, `${host.name} offers no surface to cut the leg to`, scope('out_of_scope', 'host', 'a drawn head', `${host.name}, no solid`));
   }
+  const pad = optionalDimension(component, Sym.LEG_PAD_DIAMETER);
+  if (pad !== undefined && pad <= diameter) {
+    throw new BuildError(component, `has a ${mm(pad)} pad under a ${mm(diameter)} leg`, scope('out_of_scope', Sym.LEG_PAD_DIAMETER, `> ${mm(diameter)}, the leg`, mm(pad)));
+  }
+  if (pad !== undefined && count > 1 && 2 * rho * Math.sin(Math.PI / count) <= pad) {
+    throw new BuildError(
+      component,
+      `puts ${count} pads ${mm(pad)} across on a ${mm(2 * rho)} circle, where they touch`,
+      scope('out_of_scope', Sym.LEG_PAD_DIAMETER, `< ${mm(2 * rho * Math.sin(Math.PI / count))} for ${count} legs`, mm(pad))
+    );
+  }
+  const reach = (pad ?? diameter) / 2;
   // The legs' circle is where the set sits on the head; the placement contributes its azimuth.
-  requireWithinHost(component, { ...context, placement: { ...placement, axialOffset: rho } }, diameter / 2);
+  requireWithinHost(component, { ...context, placement: { ...placement, axialOffset: rho } }, reach);
   const length = statedOr(component, notes, Sym.LEG_LENGTH, 'Leg length', Math.max(500, 4 * diameter));
   const base = statedOr(component, notes, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS, 'Base plate thickness', Math.max(12, 2 * wall));
   const lean = signedDimension(component, Sym.LEG_INCLINATION) ?? 0;
-  if (lean !== 0) {
-    notes.push(note(`Lean of ${lean}° not drawn — the legs stand parallel to the axis`, Sym.LEG_INCLINATION, scope('not_built', Sym.LEG_INCLINATION, '0°', `${lean}°`)));
+  if (!(lean >= 0 && lean < 45)) {
+    throw new BuildError(component, `leans ${lean}° from the axis`, scope('out_of_scope', Sym.LEG_INCLINATION, '0° to 45°, the foot outwards', `${lean}°`));
   }
-  const pad = optionalDimension(component, Sym.LEG_PAD_DIAMETER);
+  const head = [context.hostSolid, hostSurface.cavity()];
+
+  // A pad is the head's own outside, `pad_thickness` proud of it, over a circle d_3 across seen
+  // along the axis: a band of the head's surface revolved and cut to that circle. The band's
+  // meridian is chords of the head's, lifted by their largest sag so none dips into the metal: a
+  // pad spans a few hundred millimetres of a crown whose radius is the vessel's diameter, so twelve
+  // chords sag a few hundredths of a millimetre — the gap drawn under the pad. Trimming the
+  // underside to the head instead would close it, at the cost of two booleans against the head
+  // that take longer than the whole of the rest of the vessel.
+  let padSolid: Solid | undefined;
+  let padCutter: Solid | undefined;
   if (pad !== undefined) {
-    notes.push(note(`Reinforcing pad ⌀${mm(pad)} not drawn`, Sym.LEG_PAD_DIAMETER, scope('not_built', Sym.LEG_PAD_DIAMETER, 'none', mm(pad))));
+    const thickness = statedOr(component, notes, Sym.PAD_THICKNESS, 'Pad thickness', Math.max(6, Math.round(hostSurface.frameAt(rho, 0).wall)));
+    const r0 = Math.max(0, rho - reach - 2);
+    const r1 = Math.min(hostSurface.offsetRange[1], rho + reach + 2);
+    const steps = 12;
+    const zAt = (r: number) => hostSurface.frameAt(r, 0).origin[2];
+    const surface = Array.from({ length: steps + 1 }, (_, i) => {
+      const r = r0 + ((r1 - r0) * i) / steps;
+      return [r, zAt(r)] as Point2;
+    });
+    const sag = Math.max(0, ...surface.slice(1).map((b, i) => zAt((surface[i]![0] + b[0]) / 2) - (surface[i]![1] + b[1]) / 2));
+    // Outwards is +z in the head's frame; the normal turns with the meridian's slope.
+    const normalAt = (i: number): Point2 => {
+      const a = surface[Math.max(0, i - 1)]!;
+      const b = surface[Math.min(steps, i + 1)]!;
+      const dr = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const n = Math.hypot(dr, dz);
+      return [-dz / n, dr / n];
+    };
+    const off = (i: number, by: number): Point2 => {
+      const [r, z] = surface[i]!;
+      const [nr, nz] = normalAt(i);
+      return [r + by * nr, z + by * nz];
+    };
+    const revolved = (from: number, to: number) => {
+      const ring = [...surface.map((_, i) => off(i, from)), ...surface.map((_, i) => off(i, to)).reverse()].map((p) => [Math.max(0, p[0]), p[1]] as Point2);
+      return { solid: kernel.revolve({ start: ring[0]!, steps: [...ring.slice(1), ring[0]!].map((p) => ({ kind: 'line' as const, to: p })) }), zs: ring.map((p) => p[1]) };
+    };
+    const band = revolved(sag, sag + thickness);
+    const disc = kernel.tube({ origin: [rho, 0, 0], axis: [0, 0, 1] }, 0, pad / 2, Math.min(...band.zs) - 1, Math.max(...band.zs) + 1);
+    padSolid = kernel.intersect(band.solid, disc);
+    // What the leg is cut back to: the pad's top and everything under it, through the head's wall.
+    padCutter = revolved(-(hostSurface.frameAt(rho, 0).wall + 50), sag + thickness).solid;
   }
 
   const weld = hostSurface.frameAt(rho, 0).origin[2];
-  // The head's outside falls away from the axis, so the far side of the pipe meets it lowest.
-  const lowest = Math.min(weld, hostSurface.frameAt(Math.min(rho + diameter / 2, hostSurface.offsetRange[1]), 0).origin[2]) - 1;
-  const end = weld + length;
+  // The head's outside falls away from the axis, so the far side of the pipe meets it lowest; a
+  // leaning leg reaches further into it by its diameter times the lean's tangent.
+  const tan = Math.tan((lean * Math.PI) / 180);
+  const lowest = Math.min(weld, hostSurface.frameAt(Math.min(rho + reach, hostSurface.offsetRange[1]), 0).origin[2]) - 1 - diameter * tan;
+  // `leg_length` runs along the leg, so a lean raises its foot by the cosine and moves it out by the sine.
+  const cos = Math.cos((lean * Math.PI) / 180);
+  const foot: Point2 = [rho + length * Math.sin((lean * Math.PI) / 180), weld + length * cos];
+  const upright = kernel.tube({ origin: [rho, 0, 0], axis: [0, 0, 1] }, diameter / 2 - wall, diameter / 2, lowest, weld + length / cos + diameter * tan + 1);
+  // Swung about the point where its axis meets the head, so the leg stays on its circle d_4.
+  const leaning = lean > 0 ? kernel.rotate(upright, lean, [0, 1, 0], [rho, 0, weld]) : upright;
+  const far = 4 * (length + diameter + rho);
+  const below = kernel.extrude(rectangle(-far, far, -far, far), foot[1], foot[1] + far);
+  const pipe = kernel.cut(leaning, padCutter ? [hostSurface.cavity(), padCutter, below] : [...head, below]);
   const half = 0.75 * diameter;
-  const pipe = kernel.tube({ origin: [rho, 0, 0], axis: [0, 0, 1] }, diameter / 2 - wall, diameter / 2, lowest, end);
   const one = [
-    kernel.cut(pipe, [context.hostSolid, hostSurface.cavity()]),
-    kernel.extrude(rectangle(rho - half, rho + half, -half, half), end, end + base),
+    pipe,
+    ...(padSolid ? [padSolid] : []),
+    kernel.extrude(rectangle(foot[0] - half, foot[0] + half, -half, half), foot[1], foot[1] + base),
   ];
   const solids = Array.from({ length: count }, (_, i) => one.map((solid) => kernel.rotateZ(solid, placement.azimuth + (i * 360) / count))).flat();
   return {
     solids,
-    footprint: diameter / 2,
+    footprint: reach,
     attachment: {
-      axial: diameter,
-      circumferentialDeg: rho > diameter / 2 ? Math.min(360, (diameter / rho) * (180 / Math.PI)) : 360,
+      axial: 2 * reach,
+      circumferentialDeg: rho > reach ? Math.min(360, ((2 * reach) / rho) * (180 / Math.PI)) : 360,
       thickness: wall,
     },
     notes,

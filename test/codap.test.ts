@@ -210,6 +210,44 @@ test('C9.5: a stated leg length is honoured, and legs too many for their circle 
   assert.equal(partOf(restated('leg_support', 'M', { leg_count: 2.5 }), 'M').scope?.parameter, 'leg_count');
 });
 
+test('C9.5: a pad d_3 sits on the head under each leg, and a leaning leg keeps its foot level', () => {
+  const model = build(restated('leg_support', 'M', { leg_pad_diameter: 280, pad_thickness: 10, leg_length: 1200, leg_thickness: 7.11 }));
+  const legs = model.parts.find((p) => p.componentId === 'M')!;
+  assert.equal(legs.status, 'drawn', legs.notes.map((n) => n.message).join(' | '));
+  const head = model.parts.find((p) => p.componentId === 'H')!.solids[0]!;
+  // A pipe, a pad and a base plate per leg.
+  assert.equal(legs.solids.length, 9);
+  // The legs are copies turned about the axis, so one is measured.
+  {
+    const [pipe, pad] = [legs.solids[0]!, legs.solids[1]!];
+    // The pad follows the head: about its area times its thickness, and none of it inside the head.
+    const volume = kernel.volume(pad);
+    assert.ok(volume > 0.9 * Math.PI * 140 ** 2 * 10 && volume < 1.2 * Math.PI * 140 ** 2 * 10, `a pad of ${volume} mm³`);
+    assert.ok(kernel.volume(kernel.intersect(pad, head)) < 1);
+    // It sits on the head — within the chords' sag — and the leg stands on it rather than through it.
+    assert.ok(kernel.distance(pad, head) < 0.2, `a pad ${kernel.distance(pad, head)} mm off the head`);
+    assert.ok(kernel.volume(kernel.intersect(pipe, pad)) < 1);
+    assert.ok(kernel.distance(pipe, pad) < 0.01);
+  }
+  assert.ok(!legs.notes.some((n) => n.scope?.reason === 'not_built'));
+
+  const leaning = partOf(restated('leg_support', 'M', { leg_inclination: 10, leg_length: 1200, leg_thickness: 7.11 }), 'M');
+  assert.equal(leaning.status, 'drawn');
+  for (const i of [0, 2, 4]) {
+    const [pipe, plate] = [kernel.bounds(leaning.solids[i]!), kernel.bounds(leaning.solids[i + 1]!)];
+    // The foot has moved out by length·sin β from the circle d_4 = 900, and its plate is level.
+    const out = Math.hypot((plate.min[0] + plate.max[0]) / 2, (plate.min[1] + plate.max[1]) / 2);
+    close(out, 450 + 1200 * Math.sin(Math.PI / 18), 1);
+    close(plate.max[2] - plate.min[2], 14.22, 0.05);
+    // The pipe ends on the plate.
+    assert.ok(Math.abs(pipe.min[2] - plate.max[2]) < 0.01 || Math.abs(pipe.max[2] - plate.min[2]) < 0.01, `${pipe.min[2]}…${pipe.max[2]} against ${plate.min[2]}…${plate.max[2]}`);
+  }
+  // A pad no wider than its leg, pads that overlap and a lean past 45° are refused.
+  assert.equal(partOf(restated('leg_support', 'M', { leg_pad_diameter: 160 }), 'M').scope?.parameter, 'leg_pad_diameter');
+  assert.equal(partOf(restated('leg_support', 'M', { leg_pad_diameter: 800 }), 'M').scope?.parameter, 'leg_pad_diameter');
+  assert.equal(partOf(restated('leg_support', 'M', { leg_inclination: 50 }), 'M').scope?.parameter, 'leg_inclination');
+});
+
 test('§4.15.5: a lug stating a leg diameter is a pipe leg on the course', () => {
   const leg = partOf(specimen('lug_support.pipe_leg'), 'M');
   assert.equal(leg.status, 'drawn');

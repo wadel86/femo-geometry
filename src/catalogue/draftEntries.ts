@@ -1013,7 +1013,35 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     note:
       'The whole set is ONE part, as both clauses size it: leg_count pipes on the circle leg_connection_diameter (d_4), equally spaced from the placement\'s azimuth, each parallel to the axis with its end cut to the head\'s outside as a skirt on a head is. ' +
       'Both clauses size the HEAD, not the leg, so the kind carries no wall or length: they are drawn to proportions of d_2 and noted, and a stated leg_thickness or leg_length is read. ' +
-      'C9.5.2.4 keeps legs within 0.4·D_i of the axis on an ellipsoidal head; the drawing does not enforce that, the rule does. A lean (β) and a pad (d_3) are noted and not drawn',
+      'C9.5.2.4 keeps legs within 0.4·D_i of the axis on an ellipsoidal head; the drawing does not enforce that, the rule does. A pad (d_3) and a lean (β) are drawn when stated: leg_support.padded',
+  },
+  {
+    id: 'leg_support.padded', article: 'EN 13445-3 16.11 · CODAP C9.5', title: 'Legs on pads under a dished head, leaning out', entry: 'component', status: 'captured',
+    kinds: [Kind.LEG_SUPPORT], focus: 'M',
+    specimen: vessel(
+      [
+        run('H', Kind.ELLIPSOIDAL_HEAD, 0, ELLIPSOIDAL),
+        course('S', 1),
+        on('M', Kind.LEG_SUPPORT, 'H', {
+          leg_outside_diameter: 168.3,
+          leg_connection_diameter: 900,
+          leg_count: 4,
+          leg_pad_diameter: 280,
+          pad_thickness: 10,
+          leg_inclination: 8,
+          leg_length: 1200,
+          leg_thickness: 7.11,
+        }),
+      ],
+      { M: crown(450, 45) }
+    ),
+    parameters: [Sym.LEG_OUTSIDE_DIAMETER, Sym.LEG_CONNECTION_DIAMETER, Sym.LEG_COUNT, Sym.LEG_PAD_DIAMETER, Sym.PAD_THICKNESS, Sym.LEG_INCLINATION, Sym.LEG_LENGTH, Sym.LEG_THICKNESS],
+    ports: ['attach'],
+    joint: { kind: 'fillet_attachment', between: ['H', 'M'], ports: ['wall:M', 'attach'] },
+    constructionDetails: [],
+    note:
+      'Each leg stands on a reinforcing pad d_3 across: the head\'s own outside, pad_thickness proud of it, drawn as chords of the head\'s meridian lifted by their sag (a few hundredths of a millimetre). ' +
+      'The lean β swings each foot outwards about the point where the leg\'s axis meets the head, so the set still meets it on d_4; leg_length runs along the leg and the base plate stays level',
   },
 
   // ---------------------------------------------------------------- EN 13445-3 parts Part 4 does not size
