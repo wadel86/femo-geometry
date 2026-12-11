@@ -84,11 +84,13 @@ export const Kind = {
   // Draft kinds: drawn by the catalogue's wave 1b, with no `ComponentType` behind them yet. The
   // backend cannot store one, so they live in draft entries' specimens until it can.
   ECCENTRIC_CONICAL_SHELL: 'eccentric_conical_shell',
-  LEG_SUPPORT: 'leg_support',
   PASS_PARTITION_PLATE: 'pass_partition_plate',
   TUBE_BUNDLE: 'tube_bundle',
-  // CODAP 2005 Partie C's C9.6 lifting lug, which Part 4 does not size. A draft kind for the same
-  // reason as the four above.
+  // EN 13445-3 16.11 and CODAP C9.5: the set of legs carrying a vertical vessel off its dished
+  // bottom, one instance for all `leg_count` of them. A pipe leg on a COURSE is a `lug_support`
+  // stating `leg_outside_diameter` — the backend's one-vocabulary pass (dd78f95f) settled that.
+  LEG_SUPPORT: 'leg_support',
+  // CODAP 2005 Partie C's C9.6 lifting lug, which Part 4 does not size. Catalogued on develop.
   LIFTING_LUG: 'lifting_lug',
   // A shell-and-tube exchanger's single-segmental baffles, the whole set as one part. No ASME
   // VIII-2 clause sizes a baffle; whether it becomes a `ComponentType` is TRESCA DBR's call.
@@ -106,12 +108,11 @@ export const Kind = {
   PIPE_REDUCER: 'pipe_reducer',
   // RCC-M Volume J's vertical atmospheric storage tank (TRESCA DBR, chore/rccm-volume-j-tanks
   // 25b3d51c): the flat bottom the first course stands on, and the two self-supporting roofs that
-  // sit on the last. Drafts until that reaches develop.
+  // sit on the last. Catalogued on develop.
   TANK_FLAT_BOTTOM: 'tank_flat_bottom',
   TANK_CONICAL_ROOF: 'tank_conical_roof',
   TANK_DOME_ROOF: 'tank_dome_roof',
-  // J 3252.2's other bottoms, butt welded to the first course (TRESCA 3D, feat/tank-shaped-bottoms
-  // on DBR's low-pressure branch). Drafts with the three above.
+  // J 3252.2's other bottoms, butt welded to the first course. Catalogued on develop.
   TANK_CONICAL_BOTTOM: 'tank_conical_bottom',
   TANK_DISHED_BOTTOM: 'tank_dished_bottom',
 } as const;
@@ -119,16 +120,9 @@ export const Kind = {
 /** The kinds above that only the catalogue's draft entries know: no `ComponentType` names them. */
 export const DRAFT_KINDS: ReadonlySet<string> = new Set([
   Kind.ECCENTRIC_CONICAL_SHELL,
-  Kind.LEG_SUPPORT,
   Kind.PASS_PARTITION_PLATE,
   Kind.TUBE_BUNDLE,
-  Kind.LIFTING_LUG,
   Kind.SEGMENTAL_BAFFLES,
-  Kind.TANK_FLAT_BOTTOM,
-  Kind.TANK_CONICAL_ROOF,
-  Kind.TANK_DOME_ROOF,
-  Kind.TANK_CONICAL_BOTTOM,
-  Kind.TANK_DISHED_BOTTOM,
 ]);
 
 /** The dimensions the builders read, as `CodeSymbol.wireValue()` spells them. */
@@ -230,14 +224,27 @@ export const Sym = {
   /** §4.18.10's tube-to-tubesheet weld legs, Figure 4.18.13. */
   FILLET_WELD_LEG: 'fillet_weld_leg',
   GROOVE_WELD_LEG: 'groove_weld_leg',
-  // Draft symbols, read only by the draft kinds above: no `CodeSymbol` names them yet.
+  /**
+   * A pipe leg's outside diameter `d_2`: on a `leg_support`, every leg of the set; on a
+   * `lug_support`, the leg that lug is drawn as (a pipe leg on a course is a lug, §4.15.5).
+   */
+  LEG_OUTSIDE_DIAMETER: 'leg_outside_diameter',
+  /** A pipe leg's wall. A `lug_support` states it; a `leg_support` does not, and it is assumed. */
+  LEG_THICKNESS: 'leg_thickness',
+  /** From where the leg meets its host to the underside of its base plate. Assumed on a `leg_support`. */
+  LEG_LENGTH: 'leg_length',
+  /** `d_4`: the diameter at which a `leg_support`'s legs meet the head — EN 13445-3 16.11, CODAP C9.5. */
+  LEG_CONNECTION_DIAMETER: 'leg_connection_diameter',
+  /** `n`: how many legs a `leg_support` is, equally spaced from its azimuth. */
+  LEG_COUNT: 'leg_count',
+  /** `d_3`: a leg's reinforcing pad on the head. Not drawn yet. */
+  LEG_PAD_DIAMETER: 'leg_pad_diameter',
+  /** `β`: a leg's lean from the vertical. Not drawn yet. */
+  LEG_INCLINATION: 'leg_inclination',
+  // Draft symbols, read only by the kernel: no `CodeSymbol` names them yet.
   /** Which way an eccentric cone's tangent side faces, degrees round the axis from +X. */
   FLAT_SIDE_AZIMUTH: 'flat_side_azimuth',
-  LEG_OUTSIDE_DIAMETER: 'leg_outside_diameter',
-  LEG_THICKNESS: 'leg_thickness',
-  /** From the top of the leg's weld to the underside of its base plate. */
-  LEG_LENGTH: 'leg_length',
-  /** How far down the shell the leg is welded, from its top. */
+  /** How far down the shell a pipe leg is welded, from its top. The backend names none: `support_lug_height` stands for it. */
   LEG_ATTACHMENT_LENGTH: 'leg_attachment_length',
   PASS_PARTITION_THICKNESS: 'pass_partition_thickness',
   // A tube bundle's pass lanes: rows left out of the pattern where a pass partition plate stands

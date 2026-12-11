@@ -643,6 +643,8 @@ function skirtOnHead(component: ComponentDefinition, context: MountedContext): M
  * proportions of the course, and said.
  */
 export const lugSupport: MountedBuilder = (component, context) => {
+  // §4.15.5's kind is "lug or leg": a lug that states a leg diameter is a pipe leg on the course.
+  if (optionalDimension(component, Sym.LEG_OUTSIDE_DIAMETER) !== undefined) return pipeLegOnCourse(component, context);
   const { kernel, placement } = context;
   const course = cylinderOf(component, context, 'a lug');
   const z = placement.axialOffset;
@@ -702,31 +704,49 @@ export const lugSupport: MountedBuilder = (component, context) => {
 };
 
 /**
- * A leg — §4.15.5: a pipe column welded along the side of a course and carried down past it to
- * its base plate on the foundation. One component per leg, placed by azimuth like a lug. The
+ * The legs under a dished head — EN 13445-3 16.11 and CODAP C9.5 — or, on a course, one pipe leg
+ * as a `lug_support` with a leg diameter draws it (kept so a leg_support drawn on a course before
+ * the backend's one-vocabulary pass still draws).
+ */
+export const legSupport: MountedBuilder = (component, context) =>
+  context.hostSurface.anchor === 'head_crown' ? legsOnHead(component, context) : pipeLegOnCourse(component, context);
+
+/** A stated dimension, or `assumed` with a note saying so. */
+function statedOr(component: ComponentDefinition, notes: Note[], symbol: string, label: string, assumed: number): number {
+  const value = optionalDimension(component, symbol);
+  if (value !== undefined) return value;
+  notes.push(assumedNote(`${label} not stated — drawn ${mm(assumed)}`, symbol, mm(assumed)));
+  return assumed;
+}
+
+/** A pipe leg's wall when none is stated: about Schedule 40 across the usual sizes, and never under 3 mm. */
+const assumedLegWall = (diameter: number): number => Math.max(3, Math.round(0.05 * diameter * 10) / 10);
+
+/**
+ * A pipe leg — §4.15.5: a pipe column welded along the side of a course and carried down past it
+ * to its base plate on the foundation. One component per leg, placed by azimuth like a lug. The
  * placement's offset is the middle of the weld, so where the leg is attached — the station
  * §4.15.5.5 measures its 1.8·√(D·t) from — is the placement itself, and the layout measures it.
- * It may run past the course's lower end: only its weld has to stay on its host.
+ * It may run past the course's lower end: only its weld has to stay on its host. The welded length
+ * is `support_lug_height`, the lug's own height, since the backend names no other.
  */
-export const legSupport: MountedBuilder = (component, context) => {
-  if (context.hostSurface.anchor === 'head_crown') return legOnHead(component, context);
+function pipeLegOnCourse(component: ComponentDefinition, context: MountedContext): MountedPart {
   const { kernel, placement } = context;
   const course = cylinderOf(component, context, 'a leg');
+  const notes: Note[] = [];
   const diameter = requireDimension(component, Sym.LEG_OUTSIDE_DIAMETER);
-  const wall = requireDimension(component, Sym.LEG_THICKNESS);
-  const length = requireDimension(component, Sym.LEG_LENGTH);
-  const weld = requireDimension(component, Sym.LEG_ATTACHMENT_LENGTH);
+  const wall = statedOr(component, notes, Sym.LEG_THICKNESS, 'Leg wall', assumedLegWall(diameter));
+  const statedWeld = optionalDimension(component, Sym.LEG_ATTACHMENT_LENGTH) ?? optionalDimension(component, Sym.SUPPORT_LUG_HEIGHT);
+  const length = statedOr(component, notes, Sym.LEG_LENGTH, 'Leg length', Math.max(1000, 3 * (statedWeld ?? 2 * diameter)));
+  const weld = statedWeld ?? statedOr(component, notes, Sym.SUPPORT_LUG_HEIGHT, 'Welded length', Math.min(length, 2 * diameter));
   if (wall >= diameter / 2) {
     throw new BuildError(component, `has a wall of ${mm(wall)} on a ${mm(diameter)} pipe`, scope('out_of_scope', Sym.LEG_THICKNESS, `< ${mm(diameter / 2)}`, mm(wall)));
   }
   if (weld > length) {
-    throw new BuildError(component, `is welded over ${mm(weld)} of a ${mm(length)} leg`, scope('out_of_scope', Sym.LEG_ATTACHMENT_LENGTH, `≤ ${mm(length)}, the leg`, mm(weld)));
+    throw new BuildError(component, `is welded over ${mm(weld)} of a ${mm(length)} leg`, scope('out_of_scope', Sym.SUPPORT_LUG_HEIGHT, `≤ ${mm(length)}, the leg`, mm(weld)));
   }
   requireWithinHost(component, context, weld / 2);
-  const notes: Note[] = [];
-  const statedBase = optionalDimension(component, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS);
-  const base = statedBase ?? Math.max(12, 2 * wall);
-  if (statedBase === undefined) notes.push(assumedNote(`Base plate thickness not stated — drawn ${mm(base)}`, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS, mm(base)));
+  const base = statedOr(component, notes, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS, 'Base plate thickness', Math.max(12, 2 * wall));
 
   const z = placement.axialOffset;
   const outside = course.outsideRadiusAt(z);
@@ -754,7 +774,7 @@ export const legSupport: MountedBuilder = (component, context) => {
     attachment: { axial: weld, circumferentialDeg: (diameter / outside) * (180 / Math.PI), thickness: wall },
     notes,
   };
-};
+}
 
 /**
  * A linear support member — RCC-M H3232 / Annexe ZVI: a strut, tie, column or beam holding a
@@ -839,43 +859,67 @@ export const linearSupportMember: MountedBuilder = (component, context) => {
 };
 
 /**
- * A leg under a dished head — CODAP C9.5, the vertical vessel standing on its bottom head rather
- * than on its shell. The pipe stands parallel to the axis at the placement's distance from it,
- * its top cut to the head's outside surface as a skirt on a head is, so the two meet on one
- * surface; C9.5.2.2 wants a circular section, which a pipe is. `leg_length` runs from where it
- * meets the head at its axis to the underside of its base plate; it is welded round its end, so
- * `leg_attachment_length` means nothing here and is not read.
+ * The legs under a dished head — EN 13445-3 16.11 and CODAP C9.5, the vertical vessel standing on
+ * its bottom head rather than on its shell. ONE component is the whole set, as both clauses size
+ * it: `leg_count` legs on the circle `leg_connection_diameter` (`d_4`), equally spaced from the
+ * placement's azimuth. Each pipe stands parallel to the axis, its top cut to the head's outside
+ * surface as a skirt on a head is, so the two meet on one surface; C9.5.2.2 wants a circular
+ * section, which a pipe is. `leg_length` runs from where a leg meets the head at its axis to the
+ * underside of its base plate. Neither clause reads the leg's wall or length — they size the HEAD
+ * — so the backend's kind carries neither, and both are assumed and said when not stated. Without
+ * `d_4` the placement's offset is the leg's distance from the axis and the set is one leg, which
+ * is how a leg on a head was described before the set was.
  */
-function legOnHead(component: ComponentDefinition, context: MountedContext): MountedPart {
+function legsOnHead(component: ComponentDefinition, context: MountedContext): MountedPart {
   const { kernel, hostSurface, host, placement } = context;
+  const notes: Note[] = [];
   const diameter = requireDimension(component, Sym.LEG_OUTSIDE_DIAMETER);
-  const wall = requireDimension(component, Sym.LEG_THICKNESS);
-  const length = requireDimension(component, Sym.LEG_LENGTH);
+  const wall = statedOr(component, notes, Sym.LEG_THICKNESS, 'Leg wall', assumedLegWall(diameter));
+  const connection = optionalDimension(component, Sym.LEG_CONNECTION_DIAMETER);
+  const rho = connection !== undefined ? connection / 2 : placement.axialOffset;
+  const count = optionalDimension(component, Sym.LEG_COUNT) ?? 1;
+  if (!Number.isInteger(count) || count < 1 || count > 12) {
+    throw new BuildError(component, `is a set of ${count} legs`, scope('out_of_scope', Sym.LEG_COUNT, 'a whole number, 1 to 12', `${count}`));
+  }
   if (wall >= diameter / 2) {
     throw new BuildError(component, `has a wall of ${mm(wall)} on a ${mm(diameter)} pipe`, scope('out_of_scope', Sym.LEG_THICKNESS, `< ${mm(diameter / 2)}`, mm(wall)));
+  }
+  if (count > 1 && 2 * rho * Math.sin(Math.PI / count) <= diameter) {
+    throw new BuildError(
+      component,
+      `puts ${count} legs ${mm(diameter)} across on a ${mm(2 * rho)} circle, where they touch`,
+      scope('out_of_scope', Sym.LEG_CONNECTION_DIAMETER, `> ${mm(diameter / Math.sin(Math.PI / count))} for ${count} legs`, mm(2 * rho))
+    );
   }
   if (!context.hostSolid) {
     throw new NotDrawnError(component, `${host.name} offers no surface to cut the leg to`, scope('out_of_scope', 'host', 'a drawn head', `${host.name}, no solid`));
   }
-  requireWithinHost(component, context, diameter / 2);
-  const notes: Note[] = [];
-  const statedBase = optionalDimension(component, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS);
-  const base = statedBase ?? Math.max(12, 2 * wall);
-  if (statedBase === undefined) notes.push(assumedNote(`Base plate thickness not stated — drawn ${mm(base)}`, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS, mm(base)));
+  // The legs' circle is where the set sits on the head; the placement contributes its azimuth.
+  requireWithinHost(component, { ...context, placement: { ...placement, axialOffset: rho } }, diameter / 2);
+  const length = statedOr(component, notes, Sym.LEG_LENGTH, 'Leg length', Math.max(500, 4 * diameter));
+  const base = statedOr(component, notes, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS, 'Base plate thickness', Math.max(12, 2 * wall));
+  const lean = signedDimension(component, Sym.LEG_INCLINATION) ?? 0;
+  if (lean !== 0) {
+    notes.push(note(`Lean of ${lean}° not drawn — the legs stand parallel to the axis`, Sym.LEG_INCLINATION, scope('not_built', Sym.LEG_INCLINATION, '0°', `${lean}°`)));
+  }
+  const pad = optionalDimension(component, Sym.LEG_PAD_DIAMETER);
+  if (pad !== undefined) {
+    notes.push(note(`Reinforcing pad ⌀${mm(pad)} not drawn`, Sym.LEG_PAD_DIAMETER, scope('not_built', Sym.LEG_PAD_DIAMETER, 'none', mm(pad))));
+  }
 
-  const rho = placement.axialOffset;
   const weld = hostSurface.frameAt(rho, 0).origin[2];
   // The head's outside falls away from the axis, so the far side of the pipe meets it lowest.
   const lowest = Math.min(weld, hostSurface.frameAt(Math.min(rho + diameter / 2, hostSurface.offsetRange[1]), 0).origin[2]) - 1;
   const end = weld + length;
   const half = 0.75 * diameter;
   const pipe = kernel.tube({ origin: [rho, 0, 0], axis: [0, 0, 1] }, diameter / 2 - wall, diameter / 2, lowest, end);
-  const solids = [
+  const one = [
     kernel.cut(pipe, [context.hostSolid, hostSurface.cavity()]),
     kernel.extrude(rectangle(rho - half, rho + half, -half, half), end, end + base),
   ];
+  const solids = Array.from({ length: count }, (_, i) => one.map((solid) => kernel.rotateZ(solid, placement.azimuth + (i * 360) / count))).flat();
   return {
-    solids: solids.map((solid) => kernel.rotateZ(solid, placement.azimuth)),
+    solids,
     footprint: diameter / 2,
     attachment: {
       axial: diameter,
