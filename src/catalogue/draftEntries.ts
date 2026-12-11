@@ -87,6 +87,16 @@ const tank = (roof: ComponentDefinition) =>
   ]);
 const TANK_CONE = { inside_diameter: 10000, thickness: 6, roof_slope_angle: 20, top_curb_area: 1500 };
 const TANK_DOME = { inside_diameter: 10000, thickness: 6, crown_radius: 10000, top_curb_area: 1500 };
+// J 3252.2's other bottoms: a 4 m process tank on a 15° cone, or on a dished cap of R = D, under
+// two 2 m courses and a conical roof. Generic.
+const shapedTank = (bottom: ComponentDefinition) =>
+  vessel([
+    bottom,
+    ...[8, 6].map((t, i) => run(`S${i + 1}`, Kind.CYLINDRICAL_SHELL, i + 1, { inside_diameter: 4000, thickness: t, course_length: 2000 })),
+    run('R', Kind.TANK_CONICAL_ROOF, 3, { inside_diameter: 4000, thickness: 6, roof_slope_angle: 20 }),
+  ]);
+const TANK_CONE_BOTTOM = { inside_diameter: 4000, thickness: 10, bottom_slope_angle: 15 };
+const TANK_DISH_BOTTOM = { inside_diameter: 4000, thickness: 10, crown_radius: 4000 };
 
 /** A course and a mounted part on it, at mid-length. */
 const mountedOnCourse = (kind: string, dimensions: Record<string, number>, placement = side(1000)) =>
@@ -392,6 +402,29 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     note:
       'Draft kind until TRESCA DBR\'s TANK_DOME_ROOF reaches develop. A spherical cap with no knuckle, crown radius R_s on the inside, meeting the course\'s bore at its top and rising R_s − sqrt(R_s² − (D/2)²); ' +
       'the outside the concentric sphere R_s + t, cut square at the course\'s outside face; the curb as the cone\'s. 0.8·D to 1.2·D is the engine\'s; the drawing refuses only R_s < D/2',
+  },
+  {
+    id: 'tank_conical_bottom', article: 'RCC-M J 3252.2', title: 'Tank conical bottom', entry: 'component', status: 'captured',
+    kinds: [Kind.TANK_CONICAL_BOTTOM, Kind.CYLINDRICAL_SHELL], focus: 'B',
+    specimen: shapedTank(run('B', Kind.TANK_CONICAL_BOTTOM, 0, TANK_CONE_BOTTOM)),
+    parameters: [Sym.INSIDE_DIAMETER, Sym.THICKNESS, Sym.BOTTOM_SLOPE_ANGLE],
+    ports: ['lower'],
+    joint: { kind: 'butt_weld', between: ['B', 'S1'], ports: ['lower', 'lower'] },
+    note:
+      'Draft kind until TANK_CONICAL_BOTTOM reaches develop. J 3252.2\'s cone, apex down, θ_b from the HORIZONTAL: the conical roof\'s geometry without the curb, turned over at the bottom of the run, ' +
+      'its end cut square at the course\'s outside face for the full penetration butt weld. The tank-wide symbols it carries (vented, design liquid level) are the engine\'s; ' +
+      'the drawing refuses only θ_b outside (0°, 90°)',
+  },
+  {
+    id: 'tank_dished_bottom', article: 'RCC-M J 3252.2', title: 'Tank dished bottom', entry: 'component', status: 'captured',
+    kinds: [Kind.TANK_DISHED_BOTTOM, Kind.CYLINDRICAL_SHELL], focus: 'B',
+    specimen: shapedTank(run('B', Kind.TANK_DISHED_BOTTOM, 0, TANK_DISH_BOTTOM)),
+    parameters: [Sym.INSIDE_DIAMETER, Sym.THICKNESS, Sym.CROWN_RADIUS],
+    ports: ['lower'],
+    joint: { kind: 'butt_weld', between: ['B', 'S1'], ports: ['lower', 'lower'] },
+    note:
+      'Draft kind until TANK_DISHED_BOTTOM reaches develop. J 3252.2\'s spherical cap with no knuckle, convex down: the dome roof\'s geometry without the curb, turned over at the bottom of the run. ' +
+      'The tank-wide symbols it carries are the engine\'s; the drawing refuses only R < D/2',
   },
   {
     id: 'pipe_tee', article: 'RCC-M B3683.9', title: 'Butt-welding tee', entry: 'component', status: 'captured',

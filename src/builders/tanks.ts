@@ -1,15 +1,19 @@
-// RCC-M Volume J's vertical atmospheric storage tank: the flat bottom the first course stands on,
-// and the two self-supporting roofs that sit on the last — TRESCA DBR's TANK_FLAT_BOTTOM,
-// TANK_CONICAL_ROOF and TANK_DOME_ROOF.
+// RCC-M Volume J's vertical storage tank: the flat bottom the first course stands on, the two
+// self-supporting roofs that sit on the last, and J 3252.2's "autres formes de fonds", a conical
+// or a dished bottom — TRESCA DBR's TANK_FLAT_BOTTOM, TANK_CONICAL_ROOF, TANK_DOME_ROOF,
+// TANK_CONICAL_BOTTOM and TANK_DISHED_BOTTOM.
 //
-// None of the three is butt welded to a course end. The bottom is a plate under the first course,
-// projecting past it; a roof is a plate laid on the top of the last course, with its curb angle
-// outside. So each states, as its junction, the annulus of the course it SITS on — the course's
-// own bore and outside — and keeps what overhangs as landmarks: nothing is tapered to meet it.
+// The flat bottom is a plate under the first course, projecting past it; a roof is a plate laid on
+// the top of the last course, with its curb angle outside. So each states, as its junction, the
+// annulus of the course it SITS on — the course's own bore and outside — and keeps what overhangs
+// as landmarks: nothing is tapered to meet it. A shaped bottom is a roof's geometry without the
+// curb, its end cut square at the course's outside face, and that end and the course's are the two
+// faces of its full penetration butt weld.
 //
 // Every one is drawn in its own frame like a head, the course's end at z = 0: a roof crown up, the
-// bottom as a plate from z = 0 to t, which the assembly turns over when it closes the bottom of
-// the run, so the course stands on its upper face.
+// flat bottom as a plate from z = 0 to t, a shaped bottom crown up like a roof. The assembly turns
+// a bottom over when it closes the bottom of the run, so the course stands on the flat bottom's
+// upper face and a shaped bottom's apex or crown points down.
 import {
   BuildError,
   Sym,
@@ -260,15 +264,32 @@ export const tankFlatBottom: RunBuilder = (component, context) => {
  * the apex, rising `D/2 · tan θ`; the outside is its offset `t` along the normal, cut square where
  * it passes the course's outside face.
  */
-export const tankConicalRoof: RunBuilder = (component, context) => {
+export const tankConicalRoof: RunBuilder = (component, context) =>
+  conicalClosure(component, context, { slope: Sym.ROOF_SLOPE_ANGLE, what: 'roof', seat: 'Roof seat', curb: true });
+
+/**
+ * RCC-M J 3252.2: a conical tank bottom, apex down, butt welded to the first course — the conical
+ * roof's geometry with the bottom's own slope `θ_b` from the horizontal and no curb. Drawn crown up
+ * in its own frame like the roof; the assembly turns it over when it closes the bottom of the run.
+ * Its junction is the course's annulus, the cone's end cut square at the course's outside face —
+ * the full penetration butt weld's two faces.
+ */
+export const tankConicalBottom: RunBuilder = (component, context) =>
+  conicalClosure(component, context, { slope: Sym.BOTTOM_SLOPE_ANGLE, what: 'bottom', seat: 'Bottom seat', curb: false });
+
+function conicalClosure(
+  component: ComponentDefinition,
+  context: RunContext,
+  as: { slope: string; what: string; seat: string; curb: boolean }
+): ReturnType<RunBuilder> {
   const diameter = requireDimension(component, Sym.INSIDE_DIAMETER);
   const thickness = requireDimension(component, Sym.THICKNESS);
-  const slope = requireDimension(component, Sym.ROOF_SLOPE_ANGLE);
-  if (slope >= 90) {
+  const slope = requireDimension(component, as.slope);
+  if (!(slope > 0 && slope < 90)) {
     throw new BuildError(
       component,
-      `has a roof slope of ${slope}° from the horizontal, a cone needs less than 90°`,
-      scope('out_of_scope', Sym.ROOF_SLOPE_ANGLE, '< 90°', `${slope}°`)
+      `has a ${as.what} slope of ${slope}° from the horizontal, a cone needs more than 0° and less than 90°`,
+      scope('out_of_scope', as.slope, '0° < θ < 90°', `${slope}°`)
     );
   }
   const a = diameter / 2;
@@ -279,10 +300,10 @@ export const tankConicalRoof: RunBuilder = (component, context) => {
   const lift = thickness / cos;
   const zInside = (rho: number) => (a - Math.min(rho, a)) * tan;
   const zOutside = (rho: number) => zInside(rho) + lift;
-  // Where the outside surface reaches the course's top, and where it is cut off by its outside face.
+  // Where the outside surface reaches the course's end, and where it is cut off by its outside face.
   const reach = a + thickness / sin;
   const edge = Math.min(reach, outside);
-  const curb = topCurb(component, context, outside, notes);
+  const curb = as.curb ? topCurb(component, context, outside, notes) : undefined;
   const surfaceAt = (rho: number): WallSurface => ({ kind: 'cone', principalRadii: [null, (rho + (thickness / 2) * sin) / sin] });
 
   return {
@@ -299,7 +320,7 @@ export const tankConicalRoof: RunBuilder = (component, context) => {
     },
     upper: null,
     landmarks: [
-      ...seatLandmarks(0, diameter, 2 * outside, 'Roof seat'),
+      ...seatLandmarks(0, diameter, 2 * outside, as.seat),
       { key: 'apex', z: rise, diameter: 0, role: 'Apex (inside)' },
     ],
     host: closureHost(
@@ -318,14 +339,29 @@ export const tankConicalRoof: RunBuilder = (component, context) => {
     ],
     notes,
   };
-};
+}
 
 /**
  * RCC-M J 3233.4: a self-supporting dome roof, a spherical cap of crown radius `R_s` with no
  * knuckle, meeting the course's bore at the course's top. It rises `R_s − sqrt(R_s² − (D/2)²)`;
  * the outside is the concentric sphere `R_s + t`, cut square at the course's outside face.
  */
-export const tankDomeRoof: RunBuilder = (component, context) => {
+export const tankDomeRoof: RunBuilder = (component, context) =>
+  sphericalClosure(component, context, { seat: 'Roof seat', curb: true });
+
+/**
+ * RCC-M J 3252.2: a dished tank bottom, a spherical cap of crown radius `R` with no knuckle, convex
+ * down, butt welded to the first course — the dome roof's geometry without its curb, turned over
+ * by the assembly when it closes the bottom of the run.
+ */
+export const tankDishedBottom: RunBuilder = (component, context) =>
+  sphericalClosure(component, context, { seat: 'Bottom seat', curb: false });
+
+function sphericalClosure(
+  component: ComponentDefinition,
+  context: RunContext,
+  as: { seat: string; curb: boolean }
+): ReturnType<RunBuilder> {
   const diameter = requireDimension(component, Sym.INSIDE_DIAMETER);
   const thickness = requireDimension(component, Sym.THICKNESS);
   const crown = requireDimension(component, Sym.CROWN_RADIUS);
@@ -348,7 +384,7 @@ export const tankDomeRoof: RunBuilder = (component, context) => {
   const reach = Math.sqrt(big * big - zc * zc);
   const edge = Math.min(reach, outside);
   const zEdge = zc + Math.sqrt(big * big - edge * edge);
-  const curb = topCurb(component, context, outside, notes);
+  const curb = as.curb ? topCurb(component, context, outside, notes) : undefined;
   const at = (radius: number, angle: number): Point2 => [radius * Math.cos(angle), zc + radius * Math.sin(angle)];
   const outsideFrom = Math.asin((zEdge - zc) / big);
   const insideFrom = Math.asin(-zc / crown);
@@ -377,7 +413,7 @@ export const tankDomeRoof: RunBuilder = (component, context) => {
       wall: { surface, thickness, meridian: [Math.sin(toward), -Math.cos(toward)] },
     },
     upper: null,
-    landmarks: [...seatLandmarks(0, diameter, 2 * outside, 'Roof seat'), { key: 'crown', z: rise, diameter: 0, role: 'Crown (inside)' }],
+    landmarks: [...seatLandmarks(0, diameter, 2 * outside, as.seat), { key: 'crown', z: rise, diameter: 0, role: 'Crown (inside)' }],
     host: closureHost(
       context,
       a,
@@ -390,10 +426,12 @@ export const tankDomeRoof: RunBuilder = (component, context) => {
     meridian: Array.from({ length: 33 }, (_, i): Point2 => at(mean, meanFrom + ((Math.PI / 2 - meanFrom) * i) / 32)),
     notes,
   };
-};
+}
 
 export const TANK_BUILDERS: Readonly<Record<string, RunBuilder>> = {
   tank_flat_bottom: tankFlatBottom,
   tank_conical_roof: tankConicalRoof,
   tank_dome_roof: tankDomeRoof,
+  tank_conical_bottom: tankConicalBottom,
+  tank_dished_bottom: tankDishedBottom,
 };

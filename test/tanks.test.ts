@@ -132,3 +132,69 @@ test('the dome roof is a cap of R_s with no knuckle, rising R_s − sqrt(R_s² �
   assert.equal(partOf(tank(null, part('R', 'tank_dome_roof', { ...DOME, crown_radius: 4000 }, 4)), 'R').scope?.parameter, 'crown_radius');
   assert.equal(partOf(tank(null, part('R', 'tank_conical_roof', { ...CONE, roof_slope_angle: 90 }, 4)), 'R').scope?.parameter, 'roof_slope_angle');
 });
+
+// J 3252.2's other bottoms, butt welded under the first course: a cone apex down and a dished cap
+// convex down. Both hang from the course, so they lie wholly below its bottom end.
+const shaped = (kind: string, dimensions: Record<string, number>): AssemblyDefinition => {
+  const rest = tank(null, part('R', 'tank_conical_roof', CONE, 4));
+  return { ...rest, components: [part('B', kind, dimensions, 0), ...rest.components] };
+};
+
+test('a conical bottom hangs apex down from the first course, falling D/2·tan θ_b inside, its joint a butt weld', () => {
+  const definition = shaped('tank_conical_bottom', { inside_diameter: D, thickness: 10, bottom_slope_angle: 15 });
+  const model = build(definition);
+  const bottom = model.parts.find((p) => p.componentId === 'B')!;
+  assert.equal(bottom.status, 'drawn', bottom.message);
+  assert.ok(kernel.isValid(bottom.solids[0]!));
+  const foot = boundsOf(model.parts.find((p) => p.componentId === 'S1')!).min[2]!;
+  const theta = (15 * Math.PI) / 180;
+  const box = boundsOf(bottom);
+  // Turned over: its seat at the course's foot, its apex below by the inside fall plus the wall.
+  close(box.max[2]!, foot);
+  close(foot - box.min[2]!, a * Math.tan(theta) + 10 / Math.cos(theta), 1e-6);
+  // No curb on a bottom, and its end cut square at the course's outside face.
+  assert.equal(bottom.solids.length, 1);
+  close(box.max[0]!, a + 10, 1e-6);
+  assert.deepEqual(bottom.notes, []);
+  const joint = resolveGeometry(definition, model, kernel).joints.find((j) => j.id === 'B:lower~S1:lower');
+  assert.ok(joint);
+  assert.equal(joint.kind, 'butt_weld');
+  assert.deepEqual(joint.issues, []);
+  assert.equal(partOf(shaped('tank_conical_bottom', { inside_diameter: D, thickness: 10, bottom_slope_angle: 0 }), 'B').scope?.parameter, 'bottom_slope_angle');
+});
+
+test('a dished bottom is a cap of R hanging convex down, falling R − sqrt(R² − (D/2)²) inside', () => {
+  const R = 10000;
+  const definition = shaped('tank_dished_bottom', { inside_diameter: D, thickness: 10, crown_radius: R });
+  const model = build(definition);
+  const bottom = model.parts.find((p) => p.componentId === 'B')!;
+  assert.equal(bottom.status, 'drawn', bottom.message);
+  assert.ok(kernel.isValid(bottom.solids[0]!));
+  const foot = boundsOf(model.parts.find((p) => p.componentId === 'S1')!).min[2]!;
+  const box = boundsOf(bottom);
+  close(box.max[2]!, foot);
+  close(foot - box.min[2]!, R - Math.sqrt(R * R - a * a) + 10, 1e-6);
+  assert.equal(bottom.solids.length, 1);
+  const joint = resolveGeometry(definition, model, kernel).joints.find((j) => j.id === 'B:lower~S1:lower');
+  assert.ok(joint);
+  assert.deepEqual(joint.issues, []);
+  assert.equal(partOf(shaped('tank_dished_bottom', { inside_diameter: D, thickness: 10, crown_radius: 4000 }), 'B').scope?.parameter, 'crown_radius');
+});
+
+test('a drain stands in a shaped bottom, at the apex or off the axis', () => {
+  const definition = shaped('tank_conical_bottom', { inside_diameter: D, thickness: 10, bottom_slope_angle: 15 });
+  const drain = { nozzle_inside_diameter: 100, nozzle_thickness: 8, nozzle_outward_projection: 200 };
+  const withDrains: AssemblyDefinition = {
+    ...definition,
+    components: [...definition.components, part('N1', 'radial_nozzle', drain, 0, 'B'), part('N2', 'radial_nozzle', drain, 0, 'B')],
+    placements: { N1: { anchor: 'head_crown', axialOffset: 0, azimuth: 0 }, N2: { anchor: 'head_normal', axialOffset: 2000, azimuth: 90 } },
+  };
+  const model = build(withDrains);
+  for (const id of ['N1', 'N2']) {
+    const p = model.parts.find((q) => q.componentId === id)!;
+    assert.equal(p.status, 'drawn', `${id}: ${p.message}`);
+  }
+  // Below the course's foot: a bottom's nozzles point down, out of the tank.
+  const foot = boundsOf(model.parts.find((p) => p.componentId === 'S1')!).min[2]!;
+  assert.ok(boundsOf(model.parts.find((p) => p.componentId === 'N1')!).max[2]! < foot);
+});

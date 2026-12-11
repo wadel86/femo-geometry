@@ -110,6 +110,10 @@ export const Kind = {
   TANK_FLAT_BOTTOM: 'tank_flat_bottom',
   TANK_CONICAL_ROOF: 'tank_conical_roof',
   TANK_DOME_ROOF: 'tank_dome_roof',
+  // J 3252.2's other bottoms, butt welded to the first course (TRESCA 3D, feat/tank-shaped-bottoms
+  // on DBR's low-pressure branch). Drafts with the three above.
+  TANK_CONICAL_BOTTOM: 'tank_conical_bottom',
+  TANK_DISHED_BOTTOM: 'tank_dished_bottom',
 } as const;
 
 /** The kinds above that only the catalogue's draft entries know: no `ComponentType` names them. */
@@ -123,6 +127,8 @@ export const DRAFT_KINDS: ReadonlySet<string> = new Set([
   Kind.TANK_FLAT_BOTTOM,
   Kind.TANK_CONICAL_ROOF,
   Kind.TANK_DOME_ROOF,
+  Kind.TANK_CONICAL_BOTTOM,
+  Kind.TANK_DISHED_BOTTOM,
 ]);
 
 /** The dimensions the builders read, as `CodeSymbol.wireValue()` spells them. */
@@ -358,6 +364,8 @@ export const Sym = {
   ANNULAR_PLATE_WIDTH: 'annular_plate_width',
   /** θ: a conical roof's slope, degrees from the HORIZONTAL, J 3233.3. */
   ROOF_SLOPE_ANGLE: 'roof_slope_angle',
+  /** θ_b: a conical bottom's slope, degrees from the HORIZONTAL, apex down, J 3252.2. */
+  BOTTOM_SLOPE_ANGLE: 'bottom_slope_angle',
   /** The top curb's cross-section, mm²: the angle at the shell-to-roof corner alone, J 3234.1. */
   TOP_CURB_AREA: 'top_curb_area',
   // RCC-M H3232 / Annexe ZVI's linear support member, on TRESCA DBR's names: the engine reads the
@@ -775,6 +783,8 @@ export const RUN_KINDS_THAT_CLOSE: ReadonlySet<string> = new Set([
   Kind.TANK_FLAT_BOTTOM,
   Kind.TANK_CONICAL_ROOF,
   Kind.TANK_DOME_ROOF,
+  Kind.TANK_CONICAL_BOTTOM,
+  Kind.TANK_DISHED_BOTTOM,
 ]);
 
 /** Reads one dimension, or says which part lacks it. */
