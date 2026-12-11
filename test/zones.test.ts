@@ -269,3 +269,23 @@ test('a nozzle on a run with no change of wall has no w to measure, and a lone o
   assert.equal(resolved.measured.N1?.discontinuity_distance, undefined);
   assert.equal(resolved.measured.N1?.neighbour_centre_distance, undefined);
 });
+
+test("a nozzle's w runs past a tapered course step to the next change of wall", () => {
+  // RCC-M J 3241.3 (DBR's ruling, 2026-12-11): a step faired 3:1 is not a major discontinuity,
+  // its local bending being what the taper removes; an untapered one stays a junction.
+  const { resolved } = resolve({
+    components: [
+      part('S1', 'cylindrical_shell', { inside_diameter: 1000, thickness: 20, course_length: 1500 }, 0),
+      part('S2', 'cylindrical_shell', { inside_diameter: 1000, thickness: 30, course_length: 1500 }, 1),
+      part('H', 'ellipsoidal_head', { inside_diameter: 1000, head_height: 250, thickness: 30, straight_flange_length: 40 }, 2),
+      { ...nozzle('N1'), hostId: 'S1' },
+    ],
+    placements: { N1: shellSide(1000, 0) },
+    reversed: [],
+  });
+  assert.equal(resolved.discontinuities.filter((d) => d.kind === 'junction').length, 0);
+  const tangent = resolved.discontinuities.find((d) => d.kind === 'tangent_line')!;
+  const opening = resolved.discontinuities.find((d) => d.id === 'S1:opening:N1')!;
+  close(resolved.measured.N1.discontinuity_distance.value, tangent.meridional[0] - opening.meridional[1], 1e-9);
+  assert.ok(resolved.measured.N1.discontinuity_distance.value > 1500);
+});
