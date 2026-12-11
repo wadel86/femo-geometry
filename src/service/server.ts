@@ -49,6 +49,7 @@ import { DrawingError, generalArrangement } from '../drawing/generalArrangement.
 import { headDetails } from '../drawing/headDetails.ts';
 import { nozzleDetails } from '../drawing/nozzleDetails.ts';
 import { shellDevelopment } from '../drawing/shellDevelopment.ts';
+import { tubesheetLayout } from '../drawing/tubesheetLayout.ts';
 import { FluidDomainError, fluidDomain, fluidManifest, fluidStep } from '../fluid/fluidDomain.ts';
 import { ImportError, measuredInto, recogniseVessel } from '../import/recognise.ts';
 import { createBrepjsKernel } from '../kernel/brepjsKernel.ts';
@@ -66,6 +67,7 @@ const SHEETS: Record<string, typeof generalArrangement> = {
   nozzle_details: nozzleDetails,
   shell_development: shellDevelopment,
   head_details: headDetails,
+  tubesheet_layout: tubesheetLayout,
 };
 
 /**
