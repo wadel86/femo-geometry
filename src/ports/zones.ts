@@ -588,6 +588,50 @@ export function deriveZones(
     }
   }
 
+  // EN 13445-3 9.7's w and CODAP C5.1's x: from the outside of the opening's neck or pad, along
+  // the surface, to the nearest change of the wall itself — a junction, a tangent line or a
+  // knuckle. Not another opening or an attachment, which are their own rules; not a weld seam,
+  // which changes nothing geometric.
+  const WALL_CHANGES = new Set<DiscontinuityKind>(['junction', 'tangent_line', 'knuckle']);
+  const wallChanges = discontinuities.filter((d) => WALL_CHANGES.has(d.kind));
+  for (const opening of openings) {
+    const nozzle = parts.get(opening.componentIds[1]);
+    if (!nozzle?.neck) continue;
+    let nearest: { distance: number; at: Discontinuity } | undefined;
+    for (const change of wallChanges) {
+      const { distance } = proximity(opening, change);
+      if (!nearest || distance < nearest.distance) nearest = { distance, at: change };
+    }
+    if (!nearest) continue;
+    const what = `${nearest.at.kind.replace('_', ' ')} (${nearest.at.causes.join(', ')}) of ${nearest.at.componentIds.map((id) => parts.get(id)?.name ?? id).join(' / ')}`;
+    const basis = `From the outside of ${nozzle.name}'s neck or pad, along the surface, to the nearest ${what}, nominal`;
+    record(nozzle.componentId, Sym.DISCONTINUITY_DISTANCE, nearest.distance, basis, true);
+    record(nozzle.componentId, Sym.DISTANCE_TO_DISCONTINUITY, nearest.distance, basis, true);
+  }
+
+  // EN 13445-3 9.6's L_b: centre to centre with the nearest other opening on the same host.
+  for (const opening of openings) {
+    const nozzle = parts.get(opening.componentIds[1]);
+    if (!nozzle?.neck) continue;
+    let best: { value: number; other: string } | undefined;
+    for (const other of openings) {
+      if (other === opening || other.componentId !== opening.componentId) continue;
+      const neighbour = parts.get(other.componentIds[1]);
+      if (!neighbour?.neck) continue;
+      const value = centreSpacing(opening, other);
+      if (!best || value < best.value) best = { value, other: neighbour.name };
+    }
+    if (best) {
+      record(
+        nozzle.componentId,
+        Sym.NEIGHBOUR_CENTRE_DISTANCE,
+        best.value,
+        `Chord between the centres of ${nozzle.name} and ${best.other} on the outside of their host, nominal`,
+        true
+      );
+    }
+  }
+
   // §4.15.3: a saddle's axis to the nearer end that stiffens the shell, along the vessel axis —
   // a head's tangent line, or the face of a plate the shell is welded to. A tubesheet is one: a
   // saddle on an exchanger's shell is measured to it, never across it to the channel's bonnet,
@@ -715,13 +759,22 @@ function radiusOf(d: Discontinuity): number {
  * outside surface, less each neck's extent along it — an ellipse for a neck that does not stand
  * normal to the wall, so the extent depends on the direction.
  */
-function clearSpacing(a: Discontinuity, partA: BuiltPart, b: Discontinuity, partB: BuiltPart): number {
+function centreChord(a: Discontinuity, b: Discontinuity): { along: number; round: number; centres: number } {
   const along = ((a.meridional[0] + a.meridional[1]) - (b.meridional[0] + b.meridional[1])) / 2;
   let angle = Math.abs((a.circumferential?.azimuth ?? 0) - (b.circumferential?.azimuth ?? 0)) % 360;
   if (angle > 180) angle = 360 - angle;
   const radius = Math.min(radiusOf(a), radiusOf(b));
   const round = 2 * radius * Math.sin((angle * Math.PI) / 360);
-  const centres = Math.hypot(along, round);
+  return { along, round, centres: Math.hypot(along, round) };
+}
+
+/** The chord between two openings' centres on the outside of their host. */
+function centreSpacing(a: Discontinuity, b: Discontinuity): number {
+  return centreChord(a, b).centres;
+}
+
+function clearSpacing(a: Discontinuity, partA: BuiltPart, b: Discontinuity, partB: BuiltPart): number {
+  const { along, round, centres } = centreChord(a, b);
   if (centres === 0) return 0;
   const extent = (part: BuiltPart) => {
     const neck = part.neck!;

@@ -184,6 +184,12 @@ export const Sym = {
   PAD_FILLET_WELD_LEG: 'pad_fillet_weld_leg',
   INNER_FILLET_WELD_LEG: 'inner_fillet_weld_leg',
   NOZZLE_SPACING: 'nozzle_spacing',
+  /** EN 13445-3 9.7's w: outside of the neck or pad to the nearest wall discontinuity. */
+  DISCONTINUITY_DISTANCE: 'discontinuity_distance',
+  /** CODAP C5.1's x: the same measure under its own symbol. */
+  DISTANCE_TO_DISCONTINUITY: 'distance_to_discontinuity',
+  /** EN 13445-3 9.6's L_b: centre to centre with the neighbouring opening. */
+  NEIGHBOUR_CENTRE_DISTANCE: 'neighbour_centre_distance',
   SUPPORT_TO_DISCONTINUITY: 'support_to_discontinuity',
   // §4.18, the tubesheet and its bundle.
   TUBE_PITCH: 'tube_pitch',

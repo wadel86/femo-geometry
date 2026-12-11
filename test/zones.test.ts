@@ -228,3 +228,44 @@ test('a circumferential seam between two equal courses is no discontinuity, but 
   // The lug's 320 mm span, centred 1800 up the 2000 mm course, ends 40 short of the seam.
   close(resolved.measured.L.support_to_discontinuity.value, 40, 0.5);
 });
+
+test("a nozzle's w is measured from its pad's edge to the nearest change of the wall, and L_b between centres", () => {
+  const padded = part('N2', 'radial_nozzle', { ...nozzle('N2').dimensions, pad_width: 100, pad_thickness: 15 }, 0, 'S1');
+  const { resolved } = resolve({
+    components: [
+      part('S1', 'cylindrical_shell', { inside_diameter: 1000, thickness: 20, course_length: 1500 }, 0),
+      part('H', 'ellipsoidal_head', { inside_diameter: 1000, head_height: 250, thickness: 20, straight_flange_length: 40 }, 1),
+      { ...nozzle('N1'), hostId: 'S1' },
+      padded,
+    ],
+    placements: { N1: shellSide(500, 0), N2: shellSide(1000, 0) },
+    reversed: [],
+  });
+  // The head's straight flange continues the shell, so the wall first changes at its tangent line.
+  const step = resolved.discontinuities.find((d) => d.kind === 'tangent_line')!;
+  const [opening1, opening2] = ['S1:opening:N1', 'S1:opening:N2'].map((id) => resolved.discontinuities.find((d) => d.id === id)!);
+
+  // From the far side of the pad — 115 neck plus 100 pad — to the tangent line, along the meridian.
+  const w2 = resolved.measured.N2.discontinuity_distance;
+  close(w2.value, step.meridional[0] - opening2.meridional[1], 1e-9);
+  close(w2.value, 1500 + 40 - 1000 - 215, 1e-6);
+  assert.equal(w2.fillable, true);
+  assert.match(w2.basis, /tangent line \(curvature\) of H/);
+  // CODAP's x is the same measure under its own symbol.
+  assert.equal(resolved.measured.N2.distance_to_discontinuity.value, w2.value);
+  close(resolved.measured.N1.discontinuity_distance.value, step.meridional[0] - opening1.meridional[1], 1e-9);
+
+  // L_b: centre to centre, both at azimuth 0 and 500 apart along the shell.
+  close(resolved.measured.N1.neighbour_centre_distance.value, 500, 1e-6);
+  close(resolved.measured.N2.neighbour_centre_distance.value, 500, 1e-6);
+});
+
+test('a nozzle on a run with no change of wall has no w to measure, and a lone one no L_b', () => {
+  const { resolved } = resolve({
+    components: [part('S', 'cylindrical_shell', { inside_diameter: 1000, thickness: 20, course_length: 1500 }), nozzle('N1')],
+    placements: { N1: shellSide(750, 0) },
+    reversed: [],
+  });
+  assert.equal(resolved.measured.N1?.discontinuity_distance, undefined);
+  assert.equal(resolved.measured.N1?.neighbour_centre_distance, undefined);
+});
