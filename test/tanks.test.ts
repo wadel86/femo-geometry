@@ -163,6 +163,26 @@ test('a conical bottom hangs apex down from the first course, falling D/2·tan �
   assert.equal(partOf(shaped('tank_conical_bottom', { inside_diameter: D, thickness: 10, bottom_slope_angle: 0 }), 'B').scope?.parameter, 'bottom_slope_angle');
 });
 
+test("a shaped bottom's reinforcing ring is an angle of the stated area on the first course, above the joint", () => {
+  for (const [kind, shape] of [
+    ['tank_conical_bottom', { bottom_slope_angle: 15 }],
+    ['tank_dished_bottom', { crown_radius: 10000 }],
+  ] as const) {
+    const model = build(shaped(kind, { inside_diameter: D, thickness: 10, ...shape, bottom_ring_area: 1500 }));
+    const bottom = model.parts.find((p) => p.componentId === 'B')!;
+    assert.equal(bottom.status, 'drawn', bottom.message);
+    assert.equal(bottom.solids.length, 2, kind);
+    const ring = boundsOf(bottom, 1);
+    const foot = boundsOf(model.parts.find((p) => p.componentId === 'S1')!).min[2]!;
+    // Turned over with the bottom: it runs up the course from the joint, outside it.
+    close(ring.min[2]!, foot, 1e-6);
+    close(ring.max[2]! - foot, Math.sqrt(1500 / 0.19), 1e-6);
+    close(ring.min[0]!, -(a + 10 + Math.sqrt(1500 / 0.19)), 1e-6);
+    close(kernel.volume(bottom.solids[1]!), 2 * Math.PI * 1500 * (a + 10 + centroidOffset(1500)), 1e-3 * 2 * Math.PI * 1500 * a);
+    assert.ok(bottom.notes.some((n) => n.scope?.reason === 'represented' && n.scope?.parameter === 'bottom_ring_area'));
+  }
+});
+
 test('a dished bottom is a cap of R hanging convex down, falling R − sqrt(R² − (D/2)²) inside', () => {
   const R = 10000;
   const definition = shaped('tank_dished_bottom', { inside_diameter: D, thickness: 10, crown_radius: R });

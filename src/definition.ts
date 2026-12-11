@@ -366,6 +366,8 @@ export const Sym = {
   ROOF_SLOPE_ANGLE: 'roof_slope_angle',
   /** θ_b: a conical bottom's slope, degrees from the HORIZONTAL, apex down, J 3252.2. */
   BOTTOM_SLOPE_ANGLE: 'bottom_slope_angle',
+  /** A shaped bottom's reinforcing ring at the shell junction, mm²: the area J 3224.2 c) and d) count. */
+  BOTTOM_RING_AREA: 'bottom_ring_area',
   /** The top curb's cross-section, mm²: the angle at the shell-to-roof corner alone, J 3234.1. */
   TOP_CURB_AREA: 'top_curb_area',
   // RCC-M H3232 / Annexe ZVI's linear support member, on TRESCA DBR's names: the engine reads the

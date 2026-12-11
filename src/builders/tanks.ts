@@ -134,11 +134,26 @@ function courseOutside(
  * equal-leg angle `L × L × L/10` of that area — `A = c·(2L − c)`, so `L = sqrt(A / 0.19)` — its
  * vertical leg against the course's outside, its horizontal leg outward at the course's top.
  */
-function topCurb(component: ComponentDefinition, context: RunContext, courseOutsideRadius: number, notes: Note[]): Solid | undefined {
-  const area = optionalDimension(component, Sym.TOP_CURB_AREA);
+/** The ring a closure may carry at its junction with the course: the symbol stating its area, and how it is named. */
+interface Ring {
+  readonly symbol: string;
+  readonly name: string;
+  readonly clause: string;
+  readonly closure: string;
+}
+const TOP_CURB: Ring = { symbol: Sym.TOP_CURB_AREA, name: 'Top curb', clause: 'J 3234.1', closure: 'a roof' };
+const BOTTOM_RING: Ring = { symbol: Sym.BOTTOM_RING_AREA, name: 'Bottom reinforcing ring', clause: 'J 3224.2 c) and d)', closure: 'a bottom' };
+
+/**
+ * An angle of the stated area against the course's outside face, running along the course from the
+ * junction: a roof's top curb (J 3234.1), or a shaped bottom's reinforcing ring, which J 3224.2 c)
+ * and d) count in the junction zone. Both codes read the area alone, so the section is assumed.
+ */
+function junctionRing(ring: Ring, component: ComponentDefinition, context: RunContext, courseOutsideRadius: number, notes: Note[]): Solid | undefined {
+  const area = optionalDimension(component, ring.symbol);
   if (area === undefined) return undefined;
   if (context.neighbourOutsideRadius === undefined) {
-    notes.push(notBuiltNote('Top curb stated with no course to stand against: not drawn', Sym.TOP_CURB_AREA, `${area} mm²`, 'a roof with no course below it'));
+    notes.push(notBuiltNote(`${ring.name} stated with no course to stand against: not drawn`, ring.symbol, `${area} mm²`, `${ring.closure} with no course beside it`));
     return undefined;
   }
   const leg = Math.sqrt(area / 0.19);
@@ -146,8 +161,8 @@ function topCurb(component: ComponentDefinition, context: RunContext, courseOuts
   const r = courseOutsideRadius;
   notes.push(
     representedNote(
-      `Top curb drawn as an equal-leg angle ${mm(leg)} × ${mm(leg)} × ${mm(c)}, the area stated; J 3234.1 reads the area alone`,
-      Sym.TOP_CURB_AREA,
+      `${ring.name} drawn as an equal-leg angle ${mm(leg)} × ${mm(leg)} × ${mm(c)}, the area stated; ${ring.clause} reads the area alone`,
+      ring.symbol,
       `${Number(area.toPrecision(5))} mm²`,
       `angle ${mm(leg)} × ${mm(leg)} × ${mm(c)}`
     )
@@ -265,22 +280,22 @@ export const tankFlatBottom: RunBuilder = (component, context) => {
  * it passes the course's outside face.
  */
 export const tankConicalRoof: RunBuilder = (component, context) =>
-  conicalClosure(component, context, { slope: Sym.ROOF_SLOPE_ANGLE, what: 'roof', seat: 'Roof seat', curb: true });
+  conicalClosure(component, context, { slope: Sym.ROOF_SLOPE_ANGLE, what: 'roof', seat: 'Roof seat', ring: TOP_CURB });
 
 /**
  * RCC-M J 3252.2: a conical tank bottom, apex down, butt welded to the first course — the conical
- * roof's geometry with the bottom's own slope `θ_b` from the horizontal and no curb. Drawn crown up
+ * roof's geometry with the bottom's own slope `θ_b` from the horizontal and, in place of the curb, a reinforcing ring stated by its area (J 3224.2 c and d). Drawn crown up
  * in its own frame like the roof; the assembly turns it over when it closes the bottom of the run.
  * Its junction is the course's annulus, the cone's end cut square at the course's outside face —
  * the full penetration butt weld's two faces.
  */
 export const tankConicalBottom: RunBuilder = (component, context) =>
-  conicalClosure(component, context, { slope: Sym.BOTTOM_SLOPE_ANGLE, what: 'bottom', seat: 'Bottom seat', curb: false });
+  conicalClosure(component, context, { slope: Sym.BOTTOM_SLOPE_ANGLE, what: 'bottom', seat: 'Bottom seat', ring: BOTTOM_RING });
 
 function conicalClosure(
   component: ComponentDefinition,
   context: RunContext,
-  as: { slope: string; what: string; seat: string; curb: boolean }
+  as: { slope: string; what: string; seat: string; ring: Ring }
 ): ReturnType<RunBuilder> {
   const diameter = requireDimension(component, Sym.INSIDE_DIAMETER);
   const thickness = requireDimension(component, Sym.THICKNESS);
@@ -303,7 +318,7 @@ function conicalClosure(
   // Where the outside surface reaches the course's end, and where it is cut off by its outside face.
   const reach = a + thickness / sin;
   const edge = Math.min(reach, outside);
-  const curb = as.curb ? topCurb(component, context, outside, notes) : undefined;
+  const curb = junctionRing(as.ring, component, context, outside, notes);
   const surfaceAt = (rho: number): WallSurface => ({ kind: 'cone', principalRadii: [null, (rho + (thickness / 2) * sin) / sin] });
 
   return {
@@ -347,20 +362,20 @@ function conicalClosure(
  * the outside is the concentric sphere `R_s + t`, cut square at the course's outside face.
  */
 export const tankDomeRoof: RunBuilder = (component, context) =>
-  sphericalClosure(component, context, { seat: 'Roof seat', curb: true });
+  sphericalClosure(component, context, { seat: 'Roof seat', ring: TOP_CURB });
 
 /**
  * RCC-M J 3252.2: a dished tank bottom, a spherical cap of crown radius `R` with no knuckle, convex
- * down, butt welded to the first course — the dome roof's geometry without its curb, turned over
+ * down, butt welded to the first course — the dome roof's geometry with a reinforcing ring in place of its curb, turned over
  * by the assembly when it closes the bottom of the run.
  */
 export const tankDishedBottom: RunBuilder = (component, context) =>
-  sphericalClosure(component, context, { seat: 'Bottom seat', curb: false });
+  sphericalClosure(component, context, { seat: 'Bottom seat', ring: BOTTOM_RING });
 
 function sphericalClosure(
   component: ComponentDefinition,
   context: RunContext,
-  as: { seat: string; curb: boolean }
+  as: { seat: string; ring: Ring }
 ): ReturnType<RunBuilder> {
   const diameter = requireDimension(component, Sym.INSIDE_DIAMETER);
   const thickness = requireDimension(component, Sym.THICKNESS);
@@ -384,7 +399,7 @@ function sphericalClosure(
   const reach = Math.sqrt(big * big - zc * zc);
   const edge = Math.min(reach, outside);
   const zEdge = zc + Math.sqrt(big * big - edge * edge);
-  const curb = as.curb ? topCurb(component, context, outside, notes) : undefined;
+  const curb = junctionRing(as.ring, component, context, outside, notes);
   const at = (radius: number, angle: number): Point2 => [radius * Math.cos(angle), zc + radius * Math.sin(angle)];
   const outsideFrom = Math.asin((zEdge - zc) / big);
   const insideFrom = Math.asin(-zc / crown);

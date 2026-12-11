@@ -95,7 +95,7 @@ const shapedTank = (bottom: ComponentDefinition) =>
     ...[8, 6].map((t, i) => run(`S${i + 1}`, Kind.CYLINDRICAL_SHELL, i + 1, { inside_diameter: 4000, thickness: t, course_length: 2000 })),
     run('R', Kind.TANK_CONICAL_ROOF, 3, { inside_diameter: 4000, thickness: 6, roof_slope_angle: 20 }),
   ]);
-const TANK_CONE_BOTTOM = { inside_diameter: 4000, thickness: 10, bottom_slope_angle: 15 };
+const TANK_CONE_BOTTOM = { inside_diameter: 4000, thickness: 10, bottom_slope_angle: 15, bottom_ring_area: 1200 };
 const TANK_DISH_BOTTOM = { inside_diameter: 4000, thickness: 10, crown_radius: 4000 };
 
 /** A course and a mounted part on it, at mid-length. */
@@ -407,7 +407,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     id: 'tank_conical_bottom', article: 'RCC-M J 3252.2', title: 'Tank conical bottom', entry: 'component', status: 'captured',
     kinds: [Kind.TANK_CONICAL_BOTTOM, Kind.CYLINDRICAL_SHELL], focus: 'B',
     specimen: shapedTank(run('B', Kind.TANK_CONICAL_BOTTOM, 0, TANK_CONE_BOTTOM)),
-    parameters: [Sym.INSIDE_DIAMETER, Sym.THICKNESS, Sym.BOTTOM_SLOPE_ANGLE],
+    parameters: [Sym.INSIDE_DIAMETER, Sym.THICKNESS, Sym.BOTTOM_SLOPE_ANGLE, Sym.BOTTOM_RING_AREA],
     ports: ['lower'],
     joint: { kind: 'butt_weld', between: ['B', 'S1'], ports: ['lower', 'lower'] },
     note:
@@ -419,7 +419,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     id: 'tank_dished_bottom', article: 'RCC-M J 3252.2', title: 'Tank dished bottom', entry: 'component', status: 'captured',
     kinds: [Kind.TANK_DISHED_BOTTOM, Kind.CYLINDRICAL_SHELL], focus: 'B',
     specimen: shapedTank(run('B', Kind.TANK_DISHED_BOTTOM, 0, TANK_DISH_BOTTOM)),
-    parameters: [Sym.INSIDE_DIAMETER, Sym.THICKNESS, Sym.CROWN_RADIUS],
+    parameters: [Sym.INSIDE_DIAMETER, Sym.THICKNESS, Sym.CROWN_RADIUS, Sym.BOTTOM_RING_AREA],
     ports: ['lower'],
     joint: { kind: 'butt_weld', between: ['B', 'S1'], ports: ['lower', 'lower'] },
     note:
