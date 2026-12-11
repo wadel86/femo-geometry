@@ -21,7 +21,8 @@
 //                  its holes unrolled to their true shape, with a marking-out table. sheet
 //                  'head_details': each formed head's section and plan, as it is ordered, its
 //                  holes where they meet its mean surface, with a marking-out table. sheet
-//                  'parts_list': every part with its material, wall, stock and mass, and the empty
+//                  'tubesheet_layout': each drilling layout's face view, section and pattern
+//                  detail, with its drilling data. sheet 'parts_list': every part with its material, wall, stock and mass, and the empty
 //                  mass; `materials` {componentId: {grade?, density? kg/m³}} names what the
 //                  definition does not. 422 'No drawing'
 //                  where there is nothing to draw or it does not fit an A0 sheet
