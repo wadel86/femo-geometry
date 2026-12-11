@@ -136,6 +136,8 @@ export const Sym = {
   INSIDE_DIAMETER: 'inside_diameter',
   THICKNESS: 'thickness',
   COURSE_LENGTH: 'course_length',
+  /** ρ: the metal's density, kg/m³, where a part states its own rather than taking its grade's. */
+  MASS_DENSITY: 'mass_density',
   CROWN_RADIUS: 'crown_radius',
   KNUCKLE_RADIUS: 'knuckle_radius',
   FLARE_RADIUS: 'flare_radius',

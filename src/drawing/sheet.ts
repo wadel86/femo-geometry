@@ -13,6 +13,11 @@ export interface DrawingOptions {
   readonly revision?: string;
   /** The date printed in the title block, ISO; today when absent. */
   readonly date?: string;
+  /**
+   * Each part's material, by component id, as the caller resolved it: the grade's designation and
+   * its density in kg/m³. The definition names no grade, so a sheet that needs one is told it.
+   */
+  readonly materials?: Readonly<Record<string, { readonly grade?: string; readonly density?: number }>>;
 }
 
 export class DrawingError extends Error {}
