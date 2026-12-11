@@ -166,14 +166,58 @@ test('C9.A5.4 and C9.A5.5: a tee and a channel are revolved from their sections,
   assert.equal(partOf(restated('ring_support.cradle', 'M', { support_ring_channel: 1 }), 'M').scope?.parameter, 'support_ring_flange_width');
 });
 
-test('C9.5: a leg on a head stands clear of it and reaches leg_length below where it meets it', () => {
-  const model = build(specimen('leg_support.on_head'));
-  const leg = model.parts.find((p) => p.componentId === 'M')!;
+test('C9.5: the legs under a head are one set — leg_count pipes on d_4, each clear of the head', () => {
+  const model = build(specimen('leg_support'));
+  const legs = model.parts.find((p) => p.componentId === 'M')!;
+  assert.equal(legs.status, 'drawn');
+  // A pipe and a base plate per leg.
+  assert.equal(legs.solids.length, 6);
+  const head = model.parts.find((p) => p.componentId === 'H')!.solids[0];
+  const pipes = [0, 2, 4].map((i) => legs.solids[i]!);
+  for (const pipe of pipes) {
+    // Cut to the head: no metal of a leg inside it.
+    const overlap = kernel.volume(kernel.intersect(pipe, head));
+    assert.ok(overlap < 1, `a leg overlaps the head by ${overlap} mm³`);
+    // On the circle d_4 = 900, the pipe's axis 450 from the vessel's.
+    const b = kernel.bounds(pipe);
+    close(Math.hypot((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2), 450, 0.5);
+  }
+  // Equally spaced, 120° apart. (Seen from the vessel's frame the bottom head mirrors its azimuth,
+  // as it does for every part mounted on it, so the spacing is what is checked, not the sign.)
+  const azimuths = pipes
+    .map((pipe) => {
+      const b = kernel.bounds(pipe);
+      return ((Math.atan2((b.min[1] + b.max[1]) / 2, (b.min[0] + b.max[0]) / 2) * 180) / Math.PI + 360) % 360;
+    })
+    .sort((a, b) => a - b);
+  close(azimuths[1]! - azimuths[0]!, 120, 0.1);
+  close(azimuths[2]! - azimuths[1]!, 120, 0.1);
+  assert.ok(azimuths.some((a) => Math.abs(a - 45) < 0.1 || Math.abs(a - 315) < 0.1), `one leg at the placement's azimuth: ${azimuths.join(', ')}`);
+  // Neither clause reads the leg's wall or length, so both are drawn assumed and said so.
+  assert.ok(legs.notes.some((n) => n.symbol === 'leg_thickness'));
+  assert.ok(legs.notes.some((n) => n.symbol === 'leg_length'));
+  const run = kernel.bounds(pipes[0]!);
+  assert.ok(run.max[2] - run.min[2] > 4 * 168.3, `a leg runs ${run.max[2] - run.min[2]} mm`);
+});
+
+test('C9.5: a stated leg length is honoured, and legs too many for their circle are refused', () => {
+  const long = partOf(restated('leg_support', 'M', { leg_length: 1500, leg_thickness: 7.11 }), 'M');
+  const run = kernel.bounds(long.solids[0]!);
+  assert.ok(run.max[2] - run.min[2] > 1500, `a leg runs ${run.max[2] - run.min[2]} mm`);
+  assert.ok(!long.notes.some((n) => n.symbol === 'leg_length' || n.symbol === 'leg_thickness'));
+  // Eight 168.3 mm legs on a 300 mm circle overlap one another.
+  assert.equal(partOf(restated('leg_support', 'M', { leg_count: 8, leg_connection_diameter: 300 }), 'M').scope?.parameter, 'leg_connection_diameter');
+  assert.equal(partOf(restated('leg_support', 'M', { leg_count: 2.5 }), 'M').scope?.parameter, 'leg_count');
+});
+
+test('§4.15.5: a lug stating a leg diameter is a pipe leg on the course', () => {
+  const leg = partOf(specimen('lug_support.pipe_leg'), 'M');
   assert.equal(leg.status, 'drawn');
-  const pipe = kernel.bounds(leg.solids[0]);
-  // In the head's frame +z points away from the vessel: the pipe runs leg_length past the head.
-  assert.ok(pipe.max[2] - pipe.min[2] > 900, `pipe runs ${pipe.max[2] - pipe.min[2]} mm`);
-  // Cut to the head: no metal of the leg inside it.
-  const overlap = kernel.volume(kernel.intersect(leg.solids[0], model.parts.find((p) => p.componentId === 'H')!.solids[0]));
-  assert.ok(overlap < 1, `the leg overlaps the head by ${overlap} mm³`);
+  // A pipe and its base plate, the pipe 1800 long, not two gussets on a plate.
+  assert.equal(leg.solids.length, 2);
+  const pipe = kernel.bounds(leg.solids[0]!);
+  close(pipe.max[2] - pipe.min[2], 1800, 0.5);
+  close(Math.max(pipe.max[0] - pipe.min[0], pipe.max[1] - pipe.min[1]), 219.1, 0.5);
+  // A plain lug is still a lug.
+  assert.equal(partOf(specimen('lug_support'), 'M').solids.length, 3);
 });

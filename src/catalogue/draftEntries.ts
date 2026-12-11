@@ -375,7 +375,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     ports: ['lower'],
     joint: { kind: 'butt_weld', between: ['B', 'S1'], ports: ['lower', 'lower'] },
     note:
-      'Draft kind until TRESCA DBR\'s TANK_FLAT_BOTTOM reaches develop. A plate t thick under the first course, which stands on its upper face; it projects e_b beyond the course\'s mid-plane, ' +
+      'A plate t thick under the first course, which stands on its upper face; it projects e_b beyond the course\'s mid-plane, ' +
       'and with w_a stated its outer ring is the annular plate, drawn at the same t with its seam an edge. Unstated, e_b is drawn flush with the course\'s outside, noted. ' +
       'Its junction is the course\'s annulus, the overhang a landmark, so nothing is tapered to meet it; the joint is the run\'s, the double fillet itself the engine\'s. ' +
       'The tank-wide symbols it carries (vented, design liquid level) are the engine\'s',
@@ -388,7 +388,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     ports: ['lower'],
     joint: { kind: 'butt_weld', between: ['S3', 'R'], ports: ['upper', 'lower'] },
     note:
-      'Draft kind until TRESCA DBR\'s TANK_CONICAL_ROOF reaches develop. A cone on the last course, θ from the HORIZONTAL: the inside from the course\'s bore to the apex, rising D/2·tan θ, ' +
+      'A cone on the last course, θ from the HORIZONTAL: the inside from the course\'s bore to the apex, rising D/2·tan θ, ' +
       'the outside its offset t, cut square at the course\'s outside face. The top curb is stated as an area and drawn as an equal-leg angle L × L × L/10 of that area against the course\'s top, noted. ' +
       'J 3233.3 a)\'s 10° to 37° is the engine\'s; the drawing refuses only 90° and over',
   },
@@ -400,7 +400,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     ports: ['lower'],
     joint: { kind: 'butt_weld', between: ['S3', 'R'], ports: ['upper', 'lower'] },
     note:
-      'Draft kind until TRESCA DBR\'s TANK_DOME_ROOF reaches develop. A spherical cap with no knuckle, crown radius R_s on the inside, meeting the course\'s bore at its top and rising R_s − sqrt(R_s² − (D/2)²); ' +
+      'A spherical cap with no knuckle, crown radius R_s on the inside, meeting the course\'s bore at its top and rising R_s − sqrt(R_s² − (D/2)²); ' +
       'the outside the concentric sphere R_s + t, cut square at the course\'s outside face; the curb as the cone\'s. 0.8·D to 1.2·D is the engine\'s; the drawing refuses only R_s < D/2',
   },
   {
@@ -411,7 +411,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     ports: ['lower'],
     joint: { kind: 'butt_weld', between: ['B', 'S1'], ports: ['lower', 'lower'] },
     note:
-      'Draft kind until TANK_CONICAL_BOTTOM reaches develop. J 3252.2\'s cone, apex down, θ_b from the HORIZONTAL: the conical roof\'s geometry without the curb, turned over at the bottom of the run, ' +
+      'J 3252.2\'s cone, apex down, θ_b from the HORIZONTAL: the conical roof\'s geometry without the curb, turned over at the bottom of the run, ' +
       'its end cut square at the course\'s outside face for the full penetration butt weld. The tank-wide symbols it carries (vented, design liquid level) are the engine\'s; ' +
       'the drawing refuses only θ_b outside (0°, 90°)',
   },
@@ -423,7 +423,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     ports: ['lower'],
     joint: { kind: 'butt_weld', between: ['B', 'S1'], ports: ['lower', 'lower'] },
     note:
-      'Draft kind until TANK_DISHED_BOTTOM reaches develop. J 3252.2\'s spherical cap with no knuckle, convex down: the dome roof\'s geometry without the curb, turned over at the bottom of the run. ' +
+      'J 3252.2\'s spherical cap with no knuckle, convex down: the dome roof\'s geometry without the curb, turned over at the bottom of the run. ' +
       'The tank-wide symbols it carries are the engine\'s; the drawing refuses only R < D/2',
   },
   {
@@ -722,21 +722,21 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     note: 'Two gussets on a base plate; what is not stated is drawn to the course and refused as assumed',
   },
   {
-    id: 'leg_support', article: '§4.15.5', title: 'Leg', entry: 'component', status: 'captured',
-    kinds: [Kind.LEG_SUPPORT], focus: 'M',
+    id: 'lug_support.pipe_leg', article: '§4.15.5', title: 'Pipe leg on a course', entry: 'component', status: 'captured',
+    kinds: [Kind.LUG_SUPPORT], focus: 'M',
     specimen: mountedOnCourse(
-      Kind.LEG_SUPPORT,
-      { leg_outside_diameter: 219.1, leg_thickness: 8.18, leg_length: 1800, leg_attachment_length: 600, support_lug_base_plate_thickness: 20 },
+      Kind.LUG_SUPPORT,
+      { leg_outside_diameter: 219.1, leg_thickness: 8.18, leg_length: 1800, support_lug_height: 600, support_lug_base_plate_thickness: 20 },
       side(300, 45)
     ),
-    parameters: [Sym.LEG_OUTSIDE_DIAMETER, Sym.LEG_THICKNESS, Sym.LEG_LENGTH, Sym.LEG_ATTACHMENT_LENGTH, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS],
+    parameters: [Sym.LEG_OUTSIDE_DIAMETER, Sym.LEG_THICKNESS, Sym.LEG_LENGTH, Sym.SUPPORT_LUG_HEIGHT, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS],
     ports: ['attach'],
     joint: { kind: 'fillet_attachment', between: ['S', 'M'], ports: ['wall:M', 'attach'] },
     constructionDetails: [],
     note:
-      'Draft kind: the backend\'s lug_support is "lug or leg" and the kernel draws it as a lug, so the leg is its own kind until a ComponentType says otherwise. ' +
-      'A pipe column against the course, welded over leg_attachment_length and carried down past the course to its base plate. The placement\'s offset is the middle of the weld, so the attachment station IS the placement: ' +
-      'the layout measures support_to_discontinuity from that patch to the nearest discontinuity or circumferential seam, as it does for a lug, and §4.15.5.5\'s 1.8·√(D·t) is judged on it. Not wetted, so no corrosion detail applies',
+      '§4.15.5\'s kind is "lug or leg": a lug that states leg_outside_diameter is drawn as a pipe column against the course, welded over support_lug_height and carried down past the course to its base plate. ' +
+      'The placement\'s offset is the middle of the weld, so the attachment station IS the placement: the layout measures support_to_discontinuity from that patch to the nearest discontinuity or circumferential seam, ' +
+      'as it does for a lug, and §4.15.5.5\'s 1.8·√(D·t) is judged on it. Not wetted, so no corrosion detail applies',
   },
 
   // §4.18 — heat exchangers
@@ -899,7 +899,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
     joint: { kind: 'fillet_attachment', between: ['S', 'M'], ports: ['wall:M', 'attach'] },
     constructionDetails: [],
     note:
-      'Draft kind: Part 4 sizes no lifting lug. Figure C9.6.2.4-1 in the Code\'s letters — b_1, a_1, a_2, and the pad b_3 by b_2 by e_2 (pad_thickness). ' +
+      'Part 4 sizes no lifting lug; CODAP C9.6 does. Figure C9.6.2.4-1 in the Code\'s letters — b_1, a_1, a_2, and the pad b_3 by b_2 by e_2 (pad_thickness). ' +
       'The plate\'s sides run straight from the ends of b_1 to touch the metal round the hole, whose radius no rule reads. Its plane holds the axis, which no extrusion reaches, so it is drawn revolved and cut to a slab',
   },
   {
@@ -996,23 +996,24 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
       'so the specimen leaves them out (an 80 mm square\'s own would be √A/√12 = 23.1 mm)',
   },
   {
-    id: 'leg_support.on_head', article: 'CODAP C9.5', title: 'Leg under a dished head', entry: 'component', status: 'captured',
+    id: 'leg_support', article: 'EN 13445-3 16.11 · CODAP C9.5', title: 'Legs under a dished head', entry: 'component', status: 'captured',
     kinds: [Kind.LEG_SUPPORT], focus: 'M',
     specimen: vessel(
       [
         run('H', Kind.ELLIPSOIDAL_HEAD, 0, ELLIPSOIDAL),
         course('S', 1),
-        on('M', Kind.LEG_SUPPORT, 'H', { leg_outside_diameter: 168.3, leg_thickness: 7.11, leg_length: 900, support_lug_base_plate_thickness: 20 }),
+        on('M', Kind.LEG_SUPPORT, 'H', { leg_outside_diameter: 168.3, leg_connection_diameter: 900, leg_count: 3 }),
       ],
       { M: crown(450, 45) }
     ),
-    parameters: [Sym.LEG_OUTSIDE_DIAMETER, Sym.LEG_THICKNESS, Sym.LEG_LENGTH, Sym.SUPPORT_LUG_BASE_PLATE_THICKNESS],
+    parameters: [Sym.LEG_OUTSIDE_DIAMETER, Sym.LEG_CONNECTION_DIAMETER, Sym.LEG_COUNT],
     ports: ['attach'],
     joint: { kind: 'fillet_attachment', between: ['H', 'M'], ports: ['wall:M', 'attach'] },
     constructionDetails: [],
     note:
-      'The §4.15.5 leg, hosted on a head instead of a course: a pipe parallel to the axis at the placement\'s distance from it, its end cut to the head\'s outside as a skirt on a head is. ' +
-      'C9.5.2.4 keeps legs within 0.4·D_i of the axis on an ellipsoidal head; the drawing does not enforce that, the rule does. Welded round its end, so leg_attachment_length is not read',
+      'The whole set is ONE part, as both clauses size it: leg_count pipes on the circle leg_connection_diameter (d_4), equally spaced from the placement\'s azimuth, each parallel to the axis with its end cut to the head\'s outside as a skirt on a head is. ' +
+      'Both clauses size the HEAD, not the leg, so the kind carries no wall or length: they are drawn to proportions of d_2 and noted, and a stated leg_thickness or leg_length is read. ' +
+      'C9.5.2.4 keeps legs within 0.4·D_i of the axis on an ellipsoidal head; the drawing does not enforce that, the rule does. A lean (β) and a pad (d_3) are noted and not drawn',
   },
 
   // ---------------------------------------------------------------- EN 13445-3 parts Part 4 does not size
