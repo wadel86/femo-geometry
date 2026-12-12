@@ -227,7 +227,9 @@ test('the internal volume adds every closed space with no opening to name, a bun
   const disc = (d: number) => (Math.PI * d ** 2) / 4;
   const end = disc(600) * (400 + 40) + (2 / 3) * Math.PI * 300 ** 2 * 150;
   const hand =
-    disc(600) * 3000 - tubes * disc(19.05) * 3000 + tubes * disc(19.05 - 3.3) * 3000 + 2 * end - volumeOf('F') - volumeOf('P') + 2 * disc(154) * 210;
+    disc(600) * 3000 - tubes * disc(19.05) * 3000 + tubes * disc(19.05 - 3.3) * 3000 + 2 * end - volumeOf('F') - volumeOf('P') + 2 * disc(154) * 210 +
+    // and the bores through both tubesheets, on each plate's own pattern.
+    2 * (model.parts.find((p) => p.componentId === 'T1')!.idealisations![0]!.data.count as number) * disc(19.05 - 3.3) * 50;
   const filled = internalVolume(exchanger, model, kernel);
   close(filled.volume!, hand, 2e-4);
   assert.equal(filled.chambers, 3, 'the shell side and the two channels');

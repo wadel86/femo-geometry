@@ -269,6 +269,14 @@ export interface Idealisation {
    * carries what they stood for as data instead.
    */
   readonly standIns?: readonly number[];
+  /**
+   * Metal, mm³, the idealisation draws that the part as built does not have — a tubesheet's
+   * undrilled holes — so that a mass can be of the part rather than of its drawing. Absent, the
+   * drawing's volume is taken as the part's.
+   */
+  readonly excessVolume?: number;
+  /** Fluid space, mm³, through the part as built that the idealisation closes — the tubes' bores through a tubesheet. */
+  readonly openVolume?: number;
 }
 
 export type IdealisationKind = 'equivalent_solid_plate' | 'plies_as_one_wall';

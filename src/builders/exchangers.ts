@@ -127,6 +127,11 @@ export const tubesheet: RunBuilder = (component, context) => {
       tubeThickness: wall,
       ...(stated !== undefined ? { tubeLength: stated } : {}),
     },
+    // Every hole on the pattern, straight through the plate, less the tube wall expanded into it:
+    // the bundle's tubes run between the plates' inner faces, so the part of them inside a plate
+    // is weighed with it. What stays open is each tube's bore.
+    excessVolume: pattern.length * Math.PI * ((hole / 2) ** 2 - (tube / 2) ** 2 + (tube / 2 - wall) ** 2) * thickness,
+    openVolume: pattern.length * Math.PI * (tube / 2 - wall) ** 2 * thickness,
   };
 
   let centres = pattern;
