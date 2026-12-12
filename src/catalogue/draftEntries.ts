@@ -793,7 +793,7 @@ export const DRAFT_ENTRIES: readonly DraftEntry[] = [
       'so the clear gap tube edge to tube edge is at least w_p. pass_lane_count lanes run through the axis, equally spaced from pass_lane_azimuth: one for two passes, two for a four-pass quadrant. ' +
       'A ribbon layout\'s lanes off the axis are pass_lane_parallel_count lanes each way, pass_lane_spacing apart centre to centre and centred on the axis: ' +
       'three put one through the axis and one each side, two leave the axis in the tubes. Lanes nearer than a lane and a tube, or reaching past the outer tube limit, are refused. ' +
-      'The tubesheet still drills its full pattern',
+      'A tubesheet on the same pattern is drilled for the tubes: its lanes are left undrilled, and its mass and fluid space count the holes it has',
   },
   {
     id: 'segmental_baffles', article: 'Shah & Sekulić §8.5.2', title: 'Single-segmental baffles', entry: 'component', status: 'captured',

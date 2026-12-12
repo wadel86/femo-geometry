@@ -53,6 +53,7 @@ import type {
 } from '../builders/types.ts';
 import type { Bounds, GeometryKernel, Point2, Solid, Vec3 } from '../kernel/GeometryKernel.ts';
 import { stableStringify } from '../hash.ts';
+import { drilledHoles } from './drilledHoles.ts';
 
 export type { Mat3, RunFrame } from '../builders/types.ts';
 
@@ -713,11 +714,10 @@ export class AssemblyBuilder {
       });
     });
 
-    return {
-      parts: definition.components.map(
-        (component) => results.get(component.id) ?? failed(component, new Error('was not built'))
-      ),
-    };
+    const parts = definition.components.map(
+      (component) => results.get(component.id) ?? failed(component, new Error('was not built'))
+    );
+    return { parts: drilledToBundles(parts) };
   }
 
   /**
@@ -1248,6 +1248,34 @@ interface HostOpening {
 function boxGap(a: Bounds, b: Bounds): number {
   const axis = (i: 0 | 1 | 2) => Math.max(0, a.min[i] - b.max[i], b.min[i] - a.max[i]);
   return Math.hypot(axis(0), axis(1), axis(2));
+}
+
+/**
+ * Each plate drawn as an equivalent solid plate, its drilling read against its bundle: the plate
+ * states the pattern and the bundle the pass lanes, so only here are the holes known. A plate
+ * whose bundle clears lanes carries the count it is really drilled with, and the metal and the
+ * fluid space its idealisation stands for shrink with it — every hole being the same hole.
+ */
+function drilledToBundles(parts: readonly BuiltPart[]): BuiltPart[] {
+  const bundles = parts.filter((p) => p.bundle);
+  return parts.map((part) => {
+    const drilled = drilledHoles(part, bundles);
+    if (!drilled || drilled.holes.length === drilled.pattern.length) return part;
+    const share = drilled.holes.length / drilled.pattern.length;
+    return {
+      ...part,
+      idealisations: part.idealisations?.map((i) =>
+        i.kind !== 'equivalent_solid_plate'
+          ? i
+          : {
+              ...i,
+              data: { ...i.data, count: drilled.holes.length, patternCount: drilled.pattern.length, ...(drilled.bundle ? { lanesFrom: drilled.bundle.name } : {}) },
+              ...(i.excessVolume !== undefined ? { excessVolume: i.excessVolume * share } : {}),
+              ...(i.openVolume !== undefined ? { openVolume: i.openVolume * share } : {}),
+            }
+      ),
+    };
+  });
 }
 
 function errorMessage(error: unknown): string {

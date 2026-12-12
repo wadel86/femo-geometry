@@ -16,6 +16,7 @@
 // lanes: the holes to drill are where the tubes go. Where the bundle's tubes and the plate's holes
 // do not coincide, the sheet says so rather than drawing either one over the other.
 import { toAssembly, toAssemblyVector, type AssemblyModel, type BuiltPart } from '../assembly/buildAssembly.ts';
+import { clear, drilledHoles, SAME_HOLE, type Lane } from '../assembly/drilledHoles.ts';
 import { tubePattern } from '../builders/exchangers.ts';
 import type { AssemblyDefinition, ComponentDefinition } from '../definition.ts';
 import type { GeometryKernel, Point2, Vec3 } from '../kernel/GeometryKernel.ts';
@@ -57,16 +58,9 @@ const DETAIL = 64;
 const DETAIL_PITCHES = 4.4;
 const HATCH = { angle: 45, spacing: 0.8 } as const;
 /** Two centres closer than this are the same hole. */
-const SAME = 0.05;
+const SAME = SAME_HOLE;
 
-/** A pass lane on the face of a plate, in the assembly's frame. */
-export interface Lane {
-  readonly width: number;
-  /** Unit, along the lane. */
-  readonly direction: Point2;
-  /** A point on the lane's centre line. */
-  readonly through: Point2;
-}
+export type { Lane };
 
 /** One drilling layout, and every plate drilled to it. */
 export interface TubesheetLayout {
@@ -114,28 +108,8 @@ export function tubesheetsOf(definition: AssemblyDefinition, model: AssemblyMode
     const notes: string[] = [];
 
     const flat = (p: Vec3): Point2 => [p[0], p[1]];
-    const pattern = tubePattern(pitch, limitRadius, layoutAngle).map((c) => flat(toAssembly([c[0], c[1], 0], part.transform)));
-
-    // The bundle with this pattern: its lanes are what is left undrilled.
-    const bundle = bundles.find(
-      (b) => Math.abs(b.bundle!.pitch - pitch) < SAME && Math.abs(b.bundle!.layoutAngle - layoutAngle) < 0.5 && Math.abs(b.bundle!.limitRadius - limitRadius) < SAME
-    );
-    const lanes: Lane[] = [];
-    if (bundle?.bundle?.lanes) {
-      const { width, azimuths, offsets } = bundle.bundle.lanes;
-      azimuths.forEach((a, k) => {
-        const rad = (a * Math.PI) / 180;
-        const along = toAssemblyVector([Math.cos(rad), Math.sin(rad), 0], bundle.transform);
-        const offset = offsets?.[k] ?? 0;
-        const on = toAssembly([-offset * Math.sin(rad), offset * Math.cos(rad), 0], bundle.transform);
-        const direction = unit([along[0], along[1], 0]);
-        lanes.push({ width, direction: [direction[0], direction[1]], through: [on[0], on[1]] });
-      });
-    }
-    const reach = (lane: Lane) => (lane.width + tubeOutsideDiameter) / 2 - 1e-9;
-    const across = (c: Point2, lane: Lane) =>
-      Math.abs((c[0] - lane.through[0]) * -lane.direction[1] + (c[1] - lane.through[1]) * lane.direction[0]);
-    const holes = pattern.filter((c) => lanes.every((lane) => across(c, lane) >= reach(lane)));
+    // The plate's pattern less the bundle's lanes: the holes to drill are where the tubes go.
+    const { holes, pattern, lanes, bundle } = drilledHoles(part, bundles)!;
 
     if (bundle) {
       // The holes are drilled where the tubes go: say so where the two disagree.
@@ -145,7 +119,7 @@ export function tubesheetsOf(definition: AssemblyDefinition, model: AssemblyMode
       const tubes = tubePattern(centre.pitch, centre.limitRadius, centre.layoutAngle).map((c) =>
         flat(toAssembly([c[0], c[1], 0], bundle.transform))
       );
-      const kept = tubes.filter((c) => lanes.every((lane) => across(c, lane) >= reach(lane)));
+      const kept = clear(tubes, lanes, tubeOutsideDiameter);
       const missing = kept.filter((c) => !drilled.has(key(c))).length;
       if (missing > 0) notes.push(`${tag(part.name)}: ${missing} of ${bundle.name}'s tubes fall on no hole of this plate — the two patterns do not line up`);
       if (centre.statedCount !== undefined && centre.statedCount !== holes.length) {

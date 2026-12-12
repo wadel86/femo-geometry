@@ -97,7 +97,7 @@ export const tubesheet: RunBuilder = (component, context) => {
       representedNote(
         'Idealised as §4.18.6.4.b\'s equivalent solid plate: the tube holes are carried as data, not drilled',
         'tube holes',
-        `${pattern.length} holes drilled`,
+        'every tube hole drilled',
         '§4.18.6.4.b\'s equivalent solid plate'
       )
     ),
@@ -129,7 +129,8 @@ export const tubesheet: RunBuilder = (component, context) => {
     },
     // Every hole on the pattern, straight through the plate, less the tube wall expanded into it:
     // the bundle's tubes run between the plates' inner faces, so the part of them inside a plate
-    // is weighed with it. What stays open is each tube's bore.
+    // is weighed with it. What stays open is each tube's bore. Both are on the whole pattern here;
+    // the assembly clears the bundle's pass lanes from it, the lanes being stated on the bundle.
     excessVolume: pattern.length * Math.PI * ((hole / 2) ** 2 - (tube / 2) ** 2 + (tube / 2 - wall) ** 2) * thickness,
     openVolume: pattern.length * Math.PI * (tube / 2 - wall) ** 2 * thickness,
   };
