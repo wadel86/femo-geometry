@@ -80,7 +80,8 @@ export function partsListOf(
     // A solid that only stands in for what an idealisation left out — a tubesheet's tube stubs,
     // which are the bundle's tubes — is drawn on screen and weighs nothing here.
     const standIns = new Set((part.idealisations ?? []).flatMap((i) => i.standIns ?? []));
-    const volume = part.solids.reduce((sum, solid, k) => (standIns.has(k) ? sum : sum + kernel.volume(solid) * repeats[k]!), 0);
+    const excess = (part.idealisations ?? []).reduce((sum, i) => sum + (i.excessVolume ?? 0), 0);
+    const volume = part.solids.reduce((sum, solid, k) => (standIns.has(k) ? sum : sum + kernel.volume(solid) * repeats[k]!), 0) - excess;
     const material = options.materials?.[part.componentId];
     const stated = component.dimensions[Sym.MASS_DENSITY];
     const density =

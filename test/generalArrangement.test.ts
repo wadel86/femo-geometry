@@ -144,15 +144,22 @@ test('the masses follow the design data: empty from the parts list, full of wate
   assert.ok(!words.some((w) => w.includes('as drawn:')), 'nothing idealised, no note');
 });
 
-test('an exchanger is filled tubes and all, and the parts drawn as idealisations are named under the masses', () => {
+test('an exchanger is filled tubes and all, its undrilled tubesheets weighed and filled as drilled', () => {
   const exchanger: AssemblyDefinition = JSON.parse(readFileSync(new URL('./fixtures/generic/fixed-exchanger-on-saddles.json', import.meta.url), 'utf8'));
   const materials = Object.fromEntries(exchanger.components.map((c) => [c.id, { grade: 'Test steel', density: 7850 }]));
   const svg = generalArrangement(exchanger, new AssemblyBuilder(kernel).build(exchanger), kernel, { title: 'Test exchanger', materials });
   const words = texts(svg);
-  assert.match(words[words.indexOf('Internal volume') + 1]!, /^1\.04\d m³$/);
+  assert.match(words[words.indexOf('Internal volume') + 1]!, /^1\.05\d m³$/);
   assert.match(words[words.indexOf('Mass full of water') + 1]!, /^\d+ kg$/);
-  // The note may wrap: read it from the whole sheet's text.
-  assert.match(words.join(' '), /Masses and volume are of the parts as drawn: Front tubesheet, Rear tubesheet/);
+  // Both tubesheets say what their idealisation changes, so no mass is of a drawing alone.
+  assert.ok(!words.join(' ').includes('as drawn:'));
+  // One that does not is named — the note may wrap, so read the whole sheet's text.
+  const model = new AssemblyBuilder(kernel).build(exchanger);
+  const silent = {
+    ...model,
+    parts: model.parts.map((p) => (p.componentId === 'T1' ? { ...p, idealisations: p.idealisations!.map((i) => ({ ...i, excessVolume: undefined })) } : p)),
+  };
+  assert.match(texts(generalArrangement(exchanger, silent, kernel, { title: 'Test exchanger', materials })).join(' '), /Masses and volume are of the parts as drawn: Front tubesheet is drawn/);
 });
 
 test('nothing built, nothing drawn: refused rather than an empty sheet', () => {

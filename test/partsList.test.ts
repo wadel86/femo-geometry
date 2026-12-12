@@ -98,8 +98,11 @@ test("a tubesheet's stubs weigh nothing, and a bundle weighs every tube on its p
   const annulus = (od: number, wall: number) => Math.PI * ((od / 2) ** 2 - (od / 2 - wall) ** 2);
 
   const list = partsListOf(exchanger, build(exchanger), kernel, { materials: everything(exchanger) });
-  // The plate alone, undrilled: its stubs are the bundle's tubes and are weighed with it.
-  close(row(list, 'T1').volume, Math.PI * 360 ** 2 * 50, 1e-3 * Math.PI * 360 ** 2 * 50);
+  // The plate less its holes, the tube walls expanded into them put back: its stubs are the
+  // bundle's tubes and are weighed with it. Its holes are its own pattern's, which has no pass lane.
+  const holes = build(exchanger).parts.find((p) => p.componentId === 'T1')!.idealisations![0]!.data.count as number;
+  const plate = Math.PI * 360 ** 2 * 50 - holes * Math.PI * (19.05 / 2 - 1.65) ** 2 * 50;
+  close(row(list, 'T1').volume, plate, 1e-3 * plate);
   const bundle = build(exchanger).parts.find((p) => p.componentId === 'B')!.bundle!;
   close(row(list, 'B').volume, bundle.count * annulus(19.05, 1.65) * 3000, 1e-6 * bundle.count * annulus(19.05, 1.65) * 3000);
   assert.equal(row(list, 'B').quantity, bundle.count);

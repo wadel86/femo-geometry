@@ -218,6 +218,8 @@ function bellowsWall(component: ComponentDefinition): { thickness: number; notes
         kind: 'plies_as_one_wall',
         message: `The ${plies} plies are drawn as one wall; each lies over the one inside it, the innermost on the bore`,
         data: { plies, plyThickness: ply },
+        // The same metal, only stiffer: a mass or a volume of it is exact.
+        excessVolume: 0,
       },
     ],
   };

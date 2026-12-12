@@ -492,8 +492,9 @@ const WATER = 1000;
  * chamber's exact volume at 1000 kg/m³. No row at all where no part has a density — the parts list
  * says which want one. A mass that is short of a part is a lower bound, the unsafe direction for a
  * lift, so it says so; the full mass is then not given, nor where the volume cannot be known.
- * A part drawn as an idealisation of itself — a tubesheet undrilled — weighs and holds what is
- * drawn, so the note names every such part whenever a mass is printed.
+ * A part drawn as an idealisation of itself weighs and holds what is drawn unless the
+ * idealisation says what it changes — a tubesheet undrilled does, its holes and bores — so the
+ * note names every part that does not, whenever a mass is printed.
  */
 function weightRows(
   definition: AssemblyDefinition,
@@ -503,7 +504,10 @@ function weightRows(
 ): { rows: { label: string; value: string }[]; note: string | null } {
   const empty = partsListOf(definition, model, kernel, options);
   if (empty.total <= 0) return { rows: [], note: null };
-  const idealised = drawnParts(model).filter((p) => (p.idealisations ?? []).length > 0).map((p) => tagOf(p.name) ?? p.name);
+  // Only an idealisation that does not say what it changes leaves the mass of the drawing.
+  const idealised = drawnParts(model)
+    .filter((p) => (p.idealisations ?? []).some((i) => i.excessVolume === undefined))
+    .map((p) => tagOf(p.name) ?? p.name);
   const note =
     idealised.length > 0
       ? `Masses and volume are of the parts as drawn: ${idealised.join(', ')} ${idealised.length === 1 ? 'is' : 'are'} drawn as an idealisation of ${idealised.length === 1 ? 'itself' : 'themselves'} (see the parts list).`

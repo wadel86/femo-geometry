@@ -194,6 +194,8 @@ export function internalVolume(definition: AssemblyDefinition, model: AssemblyMo
   if (pieces.length === 0) return { volume: null, chambers: 0, reason: 'the walls close round no space' };
   let volume = pieces.reduce((sum, piece) => sum + kernel.volume(piece), 0);
   for (const part of model.parts) {
+    // What a drawn idealisation closes off — a tubesheet's bores — is open in the vessel.
+    volume += (part.idealisations ?? []).reduce((sum, i) => sum + (i.openVolume ?? 0) * (part.status === 'drawn' ? 1 : 0), 0);
     const role = part.fluid;
     if (role?.role === 'porous' && role.contents) {
       // The envelope is a prism: the share of it inside the vessel, times the share of its
